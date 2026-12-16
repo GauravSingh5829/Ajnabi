@@ -72,29 +72,44 @@ export const LobbyScreen = ({
   const [selectedCountry, setSelectedCountry] = useState('IN');
   const [showSafety, setShowSafety] = useState(false);
   const [showToonEditor, setShowToonEditor] = useState(false);
-  const [detectedCountry, setDetectedCountry] = useState('India');
+  const [detectedCountry, setDetectedCountry] = useState('Global');
+  const [detectedCode, setDetectedCode] = useState('GLOBAL');
 
   useEffect(() => {
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      if (tz.includes('Kolkata') || tz.includes('Calcutta')) {
-        setDetectedCountry('India');
-        setSelectedCountry('IN');
-      } else if (tz.includes('America/')) {
-        setDetectedCountry('United States');
-        setSelectedCountry('US');
-      } else if (tz.includes('Europe/London')) {
-        setDetectedCountry('United Kingdom');
-        setSelectedCountry('GB');
-      } else if (tz.includes('Europe/Berlin')) {
-        setDetectedCountry('Germany');
-        setSelectedCountry('DE');
-      } else if (tz.includes('Asia/Tokyo')) {
-        setDetectedCountry('Japan');
-        setSelectedCountry('JP');
+      const tzMap = [
+        ['Kolkata', 'IN', 'India'],
+        ['Calcutta', 'IN', 'India'],
+        ['America/Toronto', 'CA', 'Canada'],
+        ['America/Vancouver', 'CA', 'Canada'],
+        ['America/Sao_Paulo', 'BR', 'Brazil'],
+        ['America/', 'US', 'United States'],
+        ['Europe/London', 'GB', 'United Kingdom'],
+        ['Europe/Berlin', 'DE', 'Germany'],
+        ['Europe/Paris', 'FR', 'France'],
+        ['Asia/Tokyo', 'JP', 'Japan'],
+        ['Asia/Seoul', 'KR', 'South Korea'],
+        ['Asia/Jakarta', 'ID', 'Indonesia'],
+        ['Asia/Singapore', 'SG', 'Singapore'],
+        ['Australia/', 'AU', 'Australia'],
+      ];
+      const hit = tzMap.find(([prefix]) => tz.includes(prefix));
+      if (hit) {
+        setDetectedCode(hit[1]);
+        setSelectedCountry(hit[1]);
+        setDetectedCountry(hit[2]);
+        return;
+      }
+      const langTag = navigator.language || '';
+      const region = langTag.includes('-') ? langTag.split('-')[1].toUpperCase() : '';
+      if (region && region.length === 2) {
+        const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+        setDetectedCode(region);
+        setDetectedCountry(regionNames.of(region) || region);
       }
     } catch {
-      // Ignore timezone errors
+      // Ignore timezone/locale errors
     }
   }, []);
 
@@ -130,7 +145,7 @@ export const LobbyScreen = ({
       mode,
       toon,
       roomKey,
-      country: selectedCountry,
+      country: mode === 'crowd_country' ? selectedCountry : detectedCode,
       lang,
       matchWith,
       vibes: selectedVibes,
@@ -380,7 +395,7 @@ export const LobbyScreen = ({
             </div>
           </form>
 
-          {/* Mini 7-Game Strip */}
+          {/* Mini 8-Game Strip */}
           <div className="flex flex-wrap items-center justify-center gap-1.5 mb-6">
             {GAME_PILLS.map((g) => (
               <span

@@ -1,23 +1,23 @@
 import React, { useState } from 'react';
 
-function getHotColdMeta(diff) {
-  if (diff === 0) return { label: 'EXACT MATCH!', emoji: '🎯', bg: 'var(--lime)', color: 'var(--dark)' };
-  if (diff <= 5) return { label: 'SCORCHING HOT', emoji: '🔥', bg: 'var(--coral)', color: 'var(--dark)' };
-  if (diff <= 15) return { label: 'WARM', emoji: '🌶️', bg: 'var(--sun)', color: 'var(--dark)' };
-  if (diff <= 30) return { label: 'COOL', emoji: '🌤️', bg: 'var(--sky)', color: 'var(--dark)' };
-  return { label: 'FREEZING COLD', emoji: '🧊', bg: 'var(--panel-2)', color: 'var(--ink)' };
-}
+const HINT_META = {
+  exact: { label: 'EXACT MATCH!', emoji: '🎯', bg: 'var(--lime)', color: 'var(--dark)' },
+  scorching: { label: 'SCORCHING HOT', emoji: '🔥', bg: 'var(--coral)', color: 'var(--dark)' },
+  warm: { label: 'WARM', emoji: '🌶️', bg: 'var(--sun)', color: 'var(--dark)' },
+  cool: { label: 'COOL', emoji: '🌤️', bg: 'var(--sky)', color: 'var(--dark)' },
+  freezing: { label: 'FREEZING COLD', emoji: '🧊', bg: 'var(--panel-2)', color: 'var(--ink)' },
+};
 
 export const GuessNumber = ({ board, onMove, winner, mySymbol, isMyTurn, statusMessage }) => {
   const [guessInput, setGuessInput] = useState('');
 
-  const secret = board?.secret ?? null;
+  const ready = Boolean(board?.ready);
   const guesses = Array.isArray(board?.guesses) ? board.guesses : [];
   const tossWinner = board?.firstTurn ?? null;
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (winner || !isMyTurn || secret === null) return;
+    if (winner || !isMyTurn || !ready) return;
     const num = parseInt(guessInput, 10);
     if (isNaN(num) || num < 1 || num > 100) return;
     setGuessInput('');
@@ -89,15 +89,14 @@ export const GuessNumber = ({ board, onMove, winner, mySymbol, isMyTurn, statusM
           <div className="h-full flex flex-col items-center justify-center text-center p-4">
             <div className="text-3xl mb-1.5">🔢</div>
             <p className="f-mono text-xs m-0" style={{ color: 'var(--dim)' }}>
-              {secret === null
+              {!ready
                 ? 'flipping coin & picking a secret number...'
                 : 'pick any number from 1 to 100. first to hit it wins!'}
             </p>
           </div>
         ) : (
           guesses.map((g, idx) => {
-            const diff = secret !== null ? Math.abs(g.value - secret) : 99;
-            const meta = getHotColdMeta(diff);
+            const meta = HINT_META[g.hint] || HINT_META.freezing;
             const isMine = g.symbol === mySymbol;
             return (
               <div
@@ -139,13 +138,13 @@ export const GuessNumber = ({ board, onMove, winner, mySymbol, isMyTurn, statusM
             max={100}
             value={guessInput}
             onChange={(e) => setGuessInput(e.target.value)}
-            disabled={!isMyTurn || secret === null}
+            disabled={!isMyTurn || !ready}
             placeholder={isMyTurn ? '1 - 100...' : 'wait for stranger...'}
             className="arc-input flex-1 text-center f-mono font-bold text-base py-2.5"
           />
           <button
             type="submit"
-            disabled={!isMyTurn || secret === null || !guessInput}
+            disabled={!isMyTurn || !ready || !guessInput}
             className="arc-btn lime px-5 py-2.5 text-sm shrink-0"
           >
             guess →

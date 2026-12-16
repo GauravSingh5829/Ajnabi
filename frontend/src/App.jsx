@@ -16,27 +16,6 @@ function App() {
     localStorage.setItem('ajnabi_theme', theme);
   }, [theme]);
 
-  // Lightweight anti-copy / anti-scrape deterrents (keeps inputs & chat messages usable)
-  useEffect(() => {
-    const onContextMenu = (e) => {
-      const tag = e.target?.tagName;
-      if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
-        e.preventDefault();
-      }
-    };
-    const onKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && ['u', 's'].includes(e.key.toLowerCase())) {
-        e.preventDefault();
-      }
-    };
-    document.addEventListener('contextmenu', onContextMenu);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('contextmenu', onContextMenu);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
-
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };

@@ -18,7 +18,9 @@ export const ReactionBoard = ({ onClick, gameState, result }) => {
                     {result.winner === 'me' ? 'You Won!' : 'Stranger Won'}
                 </div>
                 <div className="f-mono text-base font-bold" style={{ color: 'var(--soft)' }}>
-                    {result.time}ms
+                    {result.falseStart
+                        ? (result.winner === 'me' ? 'stranger tapped early (false start!)' : 'you tapped too early!')
+                        : `${result.time}ms`}
                 </div>
             </div>
         );
@@ -26,8 +28,8 @@ export const ReactionBoard = ({ onClick, gameState, result }) => {
 
     return (
         <div
-            onMouseDown={gameState === 'ready' ? onClick : undefined}
-            onTouchStart={gameState === 'ready' ? (e) => { e.preventDefault(); onClick(); } : undefined}
+            onMouseDown={gameState !== 'clicked' ? onClick : undefined}
+            onTouchStart={gameState !== 'clicked' ? (e) => { e.preventDefault(); onClick(); } : undefined}
             className="flex flex-col flex-1 items-center justify-center h-full cursor-pointer transition-colors duration-150 select-none rounded-[14px] p-4"
             style={{
                 backgroundColor: gameState === 'waiting' ? 'var(--coral)' : 'var(--lime)',

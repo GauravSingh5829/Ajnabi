@@ -10,9 +10,12 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -27,6 +30,17 @@ import java.util.concurrent.TimeUnit;
 @Component
 @RequiredArgsConstructor
 public class GameHandler {
+
+    private static final List<String> TYPING_PROMPTS = List.of(
+        "two strangers walk into an ajnabi room and start a chess duel",
+        "the quick pixel frog hops across the dotted paper arcade",
+        "zero profiles zero logs just fast fingers and good vibes",
+        "tap fast play smart and watch your opponent race the bar",
+        "bright lime buttons click cleanly under midnight neon lights",
+        "every keystroke counts when you are racing a stranger live",
+        "tiny pixel creatures wander freely across the glowing screen",
+        "connect four in a row before your rival spots the trap"
+    );
 
     private final SessionStateService state;
     private final RateLimiterService rateLimiter;
@@ -59,6 +73,32 @@ public class GameHandler {
             String roomId   = (String) data.get("roomId");
             if (!isInRoom(client, roomId)) return;
             String gameType = (String) data.get("gameType");
+            if (gameType == null || gameType.isBlank()) return;
+
+            state.removeReactionState(roomId);
+
+            if ("guessnumber".equals(gameType)) {
+                int secret = ThreadLocalRandom.current().nextInt(1, 101);
+                String firstTurn = ThreadLocalRandom.current().nextBoolean() ? "X" : "O";
+                state.setGuessSecret(roomId, secret);
+                server.getRoomOperations(roomId).sendEvent("game_start", Map.of(
+                    "gameType", gameType,
+                    "starterId", client.getSessionId().toString(),
+                    "firstTurn", firstTurn
+                ));
+                return;
+            }
+
+            if ("typing".equals(gameType)) {
+                String prompt = TYPING_PROMPTS.get(ThreadLocalRandom.current().nextInt(TYPING_PROMPTS.size()));
+                state.setTypingState(roomId, new SessionStateService.TypingState(System.currentTimeMillis(), prompt.length()));
+                server.getRoomOperations(roomId).sendEvent("game_start", Map.of(
+                    "gameType", gameType,
+                    "starterId", client.getSessionId().toString(),
+                    "prompt", prompt
+                ));
+                return;
+            }
 
             Map<String, String> payload = Map.of(
                 "gameType", gameType,
@@ -71,13 +111,15 @@ public class GameHandler {
                 ReactionState rs = new ReactionState(false, 0L, false);
                 state.setReactionState(roomId, rs);
 
-                scheduler.schedule(() -> {
-                    if (server.getRoomOperations(roomId).getClients().isEmpty()) return;
+                long delayMs = ThreadLocalRandom.current().nextLong(2000L, 5501L);
+                ScheduledFuture<?> task = scheduler.schedule(() -> {
+                    if (server.getRoomOperations(roomId).getClients().isEmpty() || rs.isWinnerDeclared()) return;
                     rs.setActive(true);
                     rs.setStartTime(System.currentTimeMillis());
                     server.getRoomOperations(roomId).sendEvent("reaction_green_light", rs.getStartTime());
-                    log.info("⚡ Reaction green light fired for room {}", roomId);
-                }, 5, TimeUnit.SECONDS);
+                    log.info("⚡ Reaction green light fired for room {} after {}ms", roomId, delayMs);
+                }, delayMs, TimeUnit.MILLISECONDS);
+                rs.setGreenLightTask(task);
             }
         });
 
@@ -104,25 +146,89 @@ public class GameHandler {
                 ReactionState rs = state.getReactionState(roomId);
                 if (rs == null || rs.isWinnerDeclared()) return;
 
-                if (rs.isActive()) {
-                    rs.setWinnerDeclared(true);
-                    long reactionTime = System.currentTimeMillis() - rs.getStartTime();
-                    Map<String, Object> result = Map.of(
-                        "winnerId", client.getSessionId().toString(),
-                        "time", reactionTime
-                    );
-                    server.getRoomOperations(roomId).sendEvent("reaction_result", result);
+                rs.setWinnerDeclared(true);
+                if (rs.getGreenLightTask() != null) rs.getGreenLightTask().cancel(false);
+
+                if (!rs.isActive()) {
+                    // False start — opponent wins automatically
+                    String winnerId = server.getRoomOperations(roomId).getClients().stream()
+                        .filter(c -> !c.getSessionId().equals(client.getSessionId()))
+                        .map(c -> c.getSessionId().toString())
+                        .findFirst()
+                        .orElse("");
+                    server.getRoomOperations(roomId).sendEvent("reaction_result", Map.of(
+                        "winnerId", winnerId,
+                        "time", 0,
+                        "falseStart", true
+                    ));
                     state.removeReactionState(roomId);
-                    log.info("🏆 Reaction winner in room {}: {}ms", roomId, reactionTime);
+                    return;
                 }
+
+                long reactionTime = System.currentTimeMillis() - rs.getStartTime();
+                server.getRoomOperations(roomId).sendEvent("reaction_result", Map.of(
+                    "winnerId", client.getSessionId().toString(),
+                    "time", reactionTime,
+                    "falseStart", false
+                ));
+                state.removeReactionState(roomId);
+                log.info("🏆 Reaction winner in room {}: {}ms", roomId, reactionTime);
                 return;
             }
 
-            // All other games — relay move to partner only (exclude sender)
             Object index     = data.get("index");
             Object symbol    = data.get("symbol");
             Object extraData = data.get("extraData");
 
+            if ("guessnumber".equals(gameType) && extraData instanceof Map<?, ?> ed && ed.get("guess") instanceof Number gNum) {
+                Integer secret = state.getGuessSecret(roomId);
+                if (secret == null) return;
+                int guess = gNum.intValue();
+                if (guess < 1 || guess > 100) return;
+
+                int diff = Math.abs(guess - secret);
+                String hint = diff == 0 ? "exact"
+                    : diff <= 5 ? "scorching"
+                    : diff <= 15 ? "warm"
+                    : diff <= 30 ? "cool"
+                    : "freezing";
+                if (diff == 0) state.removeGuessSecret(roomId);
+
+                server.getRoomOperations(roomId).sendEvent("receive_move", Map.of(
+                    "index", 0,
+                    "symbol", symbol != null ? symbol : "",
+                    "extraData", Map.of(
+                        "game", "guessnumber",
+                        "guess", guess,
+                        "hint", hint,
+                        "won", diff == 0
+                    )
+                ));
+                return;
+            }
+
+            if ("typing".equals(gameType) && extraData instanceof Map<?, ?> ed && Boolean.TRUE.equals(ed.get("done"))) {
+                SessionStateService.TypingState ts = state.getTypingState(roomId);
+                if (ts == null) return;
+                long elapsedMs = System.currentTimeMillis() - ts.startTime();
+                if (elapsedMs < 800L) return; // Reject impossible bot speeds
+                int wpm = (int) Math.round((ts.promptLength() / 5.0) / (elapsedMs / 60000.0));
+                state.removeTypingState(roomId);
+
+                server.getRoomOperations(roomId).sendEvent("receive_move", Map.of(
+                    "index", 0,
+                    "symbol", symbol != null ? symbol : "",
+                    "extraData", Map.of(
+                        "game", "typing",
+                        "wpm", wpm,
+                        "pct", 100,
+                        "done", true
+                    )
+                ));
+                return;
+            }
+
+            // All other games — relay move to partner only (exclude sender)
             Map<String, Object> movePayload = Map.of(
                 "index",     index     != null ? index     : 0,
                 "symbol",    symbol    != null ? symbol    : "",

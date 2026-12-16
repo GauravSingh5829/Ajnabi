@@ -1,79 +1,35 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { PixelPal } from './PixelPal';
 
-const INITIAL_ROAMERS = [
-  { variant: 0, x: 8, y: 18, vx: 0.032, vy: 0.018 },
-  { variant: 1, x: 85, y: 24, vx: -0.028, vy: 0.022 },
-  { variant: 2, x: 18, y: 78, vx: 0.025, vy: -0.02 },
-  { variant: 3, x: 76, y: 82, vx: -0.03, vy: -0.015 },
-  { variant: 4, x: 48, y: 12, vx: 0.022, vy: 0.026 },
-  { variant: 5, x: 92, y: 55, vx: -0.026, vy: -0.022 },
-  { variant: 6, x: 5, y: 48, vx: 0.029, vy: 0.017 },
-  { variant: 8, x: 60, y: 90, vx: -0.024, vy: -0.019 },
+const ROAMERS = [
+  { variant: 0, top: '16%', dur: '22s', delay: '0s', rev: false },
+  { variant: 1, top: '28%', dur: '26s', delay: '-7s', rev: true },
+  { variant: 2, top: '76%', dur: '24s', delay: '-4s', rev: false },
+  { variant: 3, top: '84%', dur: '28s', delay: '-12s', rev: true },
+  { variant: 4, top: '12%', dur: '30s', delay: '-15s', rev: false },
+  { variant: 5, top: '54%', dur: '25s', delay: '-9s', rev: true },
+  { variant: 6, top: '44%', dur: '27s', delay: '-19s', rev: false },
+  { variant: 8, top: '89%', dur: '23s', delay: '-2s', rev: true },
 ];
 
 export const RoamingToons = () => {
-  const [roamers, setRoamers] = useState(INITIAL_ROAMERS);
-  const animRef = useRef(null);
-
-  useEffect(() => {
-    let lastTime = performance.now();
-
-    const tick = (now) => {
-      const dt = Math.min(50, now - lastTime);
-      lastTime = now;
-
-      setRoamers((prev) =>
-        prev.map((r) => {
-          let nx = r.x + r.vx * (dt / 16);
-          let ny = r.y + r.vy * (dt / 16);
-          let nvx = r.vx;
-          let nvy = r.vy;
-
-          if (nx <= 2 || nx >= 95) {
-            nvx = -nvx;
-            nx = Math.max(2, Math.min(95, nx));
-          }
-          if (ny <= 8 || ny >= 92) {
-            nvy = -nvy;
-            ny = Math.max(8, Math.min(92, ny));
-          }
-
-          return { ...r, x: nx, y: ny, vx: nvx, vy: nvy };
-        })
-      );
-
-      animRef.current = requestAnimationFrame(tick);
-    };
-
-    animRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (animRef.current) cancelAnimationFrame(animRef.current);
-    };
-  }, []);
-
   return (
     <div
       className="fixed inset-0 pointer-events-none z-20 overflow-hidden select-none"
       aria-hidden="true"
     >
-      {roamers.map((r, idx) => (
+      {ROAMERS.map((r, idx) => (
         <div
           key={idx}
-          className="absolute pointer-events-auto"
+          className={`absolute pointer-events-auto ${r.rev ? 'anim-pal-patrol-rev' : 'anim-pal-patrol'}`}
           style={{
-            left: `${r.x}%`,
-            top: `${r.y}%`,
-            transform: 'translate(-50%, -50%)',
+            top: r.top,
+            animationDuration: r.dur,
+            animationDelay: r.delay,
+            willChange: 'left, transform',
           }}
         >
-          <PixelPal
-            variant={r.variant}
-            size={34}
-            flip={r.vx < 0}
-            hop
-            interactive
-          />
+          <PixelPal variant={r.variant} size={34} hop interactive />
         </div>
       ))}
     </div>

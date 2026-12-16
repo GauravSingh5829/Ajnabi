@@ -48,9 +48,13 @@ public class MessagingHandler {
 
             String name   = (String) data.get("name");
             String finalName = state.sanitizeName(name);
-            // Send to partner only (exclude sender)
+            Object toon = data.get("toon");
+            // Send name + custom toon to partner only (exclude sender)
             client.getNamespace().getRoomOperations(roomId)
-                .sendEvent("receive_name", client, finalName);
+                .sendEvent("receive_name", client, Map.of(
+                    "name", finalName,
+                    "toon", toon != null ? toon : Map.of()
+                ));
         });
 
         // ── send_message ─────────────────────────────────────────────────────

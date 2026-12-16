@@ -4,11 +4,11 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
 
+import java.util.List;
 import java.util.concurrent.ScheduledFuture;
 
 /**
  * Represents an active user session in memory.
- * Maps to what Node.js stored in the activeUsers{} map.
  */
 @Data
 @NoArgsConstructor
@@ -29,8 +29,20 @@ public class ActiveUser {
 
     /**
      * Handle to the 60-second reconnection timer.
-     * Non-null only when user has disconnected but window is still open.
-     * Must be cancelled if the user reconnects within 60s.
      */
     private ScheduledFuture<?> disconnectTimer;
+
+    /** Matchmaking preferences for 1:1 queue. */
+    private String lang = "any";
+    private String matchWith = "anywhere";
+    private String country = "GLOBAL";
+    private List<String> vibes = List.of();
+    private long queueJoinedAt = 0L;
+
+    public ActiveUser(String socketId, String name, String status, ScheduledFuture<?> disconnectTimer) {
+        this.socketId = socketId;
+        this.name = name;
+        this.status = status;
+        this.disconnectTimer = disconnectTimer;
+    }
 }

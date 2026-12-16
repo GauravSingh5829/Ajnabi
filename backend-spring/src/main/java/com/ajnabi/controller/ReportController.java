@@ -57,9 +57,11 @@ public class ReportController {
         String safeType = body.getType().trim().substring(0, Math.min(40, body.getType().trim().length()));
         String safeTitle = body.getTitle().trim().substring(0, Math.min(120, body.getTitle().trim().length()));
         String safeDesc = body.getDescription().trim().substring(0, Math.min(1000, body.getDescription().trim().length()));
+        String safeRoom = body.getRoomId() != null ? body.getRoomId().trim().substring(0, Math.min(80, body.getRoomId().trim().length())) : null;
+        String safePartner = body.getPartnerId() != null ? body.getPartnerId().trim().substring(0, Math.min(80, body.getPartnerId().trim().length())) : null;
 
         try {
-            discordService.sendReport(safeType, safeTitle, safeDesc);
+            discordService.sendReport(safeType, safeTitle, safeDesc, safeRoom, safePartner);
             log.info("Report submitted from {}: [{}] {}", ip, safeType, safeTitle);
             return ResponseEntity.ok(Map.of("success", true));
         } catch (Exception e) {

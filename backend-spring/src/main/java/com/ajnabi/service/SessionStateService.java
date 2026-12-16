@@ -57,6 +57,13 @@ public class SessionStateService {
     // roomId → reaction game state
     private final ConcurrentHashMap<String, ReactionState> reactionStates = new ConcurrentHashMap<>();
 
+    // roomId → guess the number secret (1..100)
+    private final ConcurrentHashMap<String, Integer> guessSecrets = new ConcurrentHashMap<>();
+
+    // roomId → typing race start timestamp (ms) & prompt length
+    public record TypingState(long startTime, int promptLength) {}
+    private final ConcurrentHashMap<String, TypingState> typingStates = new ConcurrentHashMap<>();
+
     // 5-person crowd rooms (assigned strictly by category/vibe or country)
     private final ConcurrentHashMap<String, CrowdRoom> crowdRooms = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<CrowdRoom>> crowdRoomsByKey = new ConcurrentHashMap<>();
@@ -227,7 +234,37 @@ public class SessionStateService {
     }
 
     public void removeReactionState(String roomId) {
-        reactionStates.remove(roomId);
+        if (roomId == null) return;
+        ReactionState rs = reactionStates.remove(roomId);
+        if (rs != null && rs.getGreenLightTask() != null) {
+            rs.getGreenLightTask().cancel(false);
+        }
+        guessSecrets.remove(roomId);
+        typingStates.remove(roomId);
+    }
+
+    public void setGuessSecret(String roomId, int secret) {
+        guessSecrets.put(roomId, secret);
+    }
+
+    public Integer getGuessSecret(String roomId) {
+        return guessSecrets.get(roomId);
+    }
+
+    public void removeGuessSecret(String roomId) {
+        guessSecrets.remove(roomId);
+    }
+
+    public void setTypingState(String roomId, TypingState ts) {
+        typingStates.put(roomId, ts);
+    }
+
+    public TypingState getTypingState(String roomId) {
+        return typingStates.get(roomId);
+    }
+
+    public void removeTypingState(String roomId) {
+        typingStates.remove(roomId);
     }
 
     // ─── Utility ──────────────────────────────────────────────────────────────

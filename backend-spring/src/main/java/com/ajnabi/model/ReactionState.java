@@ -4,9 +4,10 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.AllArgsConstructor;
 
+import java.util.concurrent.ScheduledFuture;
+
 /**
  * Holds the server-side state for an active Reaction Time game.
- * Stored per-room to ensure server-authoritative timing (no client cheating).
  */
 @Data
 @NoArgsConstructor
@@ -21,4 +22,13 @@ public class ReactionState {
 
     /** Prevents double-winner on rapid simultaneous clicks. */
     private boolean winnerDeclared;
+
+    /** Handle to cancel scheduled green-light task if room closes early. */
+    private ScheduledFuture<?> greenLightTask;
+
+    public ReactionState(boolean active, long startTime, boolean winnerDeclared) {
+        this.active = active;
+        this.startTime = startTime;
+        this.winnerDeclared = winnerDeclared;
+    }
 }

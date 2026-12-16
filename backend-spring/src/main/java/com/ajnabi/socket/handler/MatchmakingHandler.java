@@ -11,7 +11,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -70,6 +74,44 @@ public class MatchmakingHandler {
         }
     }
 
+    private boolean isCompatible(ActiveUser me, ActiveUser partner, long waitMs) {
+        String myLang = me.getLang() != null ? me.getLang() : "any";
+        String pLang = partner.getLang() != null ? partner.getLang() : "any";
+        boolean langMatch = "any".equals(myLang) || "any".equals(pLang) || myLang.equals(pLang);
+        if (!langMatch && waitMs < 10_000L) return false;
+
+        if (waitMs < 6_000L) {
+            String myDist = me.getMatchWith() != null ? me.getMatchWith() : "anywhere";
+            String pDist = partner.getMatchWith() != null ? partner.getMatchWith() : "anywhere";
+            String myCountry = me.getCountry() != null ? me.getCountry() : "GLOBAL";
+            String pCountry = partner.getCountry() != null ? partner.getCountry() : "GLOBAL";
+
+            if ("near".equals(myDist) && !myCountry.equals(pCountry) && !"GLOBAL".equals(myCountry) && !"GLOBAL".equals(pCountry)) {
+                return false;
+            }
+            if ("far".equals(myDist) && myCountry.equals(pCountry) && !"GLOBAL".equals(myCountry)) {
+                return false;
+            }
+            if ("near".equals(pDist) && !myCountry.equals(pCountry) && !"GLOBAL".equals(myCountry) && !"GLOBAL".equals(pCountry)) {
+                return false;
+            }
+            if ("far".equals(pDist) && myCountry.equals(pCountry) && !"GLOBAL".equals(myCountry)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int sharedVibesScore(ActiveUser me, ActiveUser partner) {
+        if (me.getVibes() == null || partner.getVibes() == null) return 0;
+        Set<String> mine = new HashSet<>(me.getVibes());
+        int score = 0;
+        for (String v : partner.getVibes()) {
+            if (mine.contains(v)) score++;
+        }
+        return score;
+    }
+
     public void register(SocketIOServer server) {
 
         // ── find_match ──────────────────────────────────────────────────────
@@ -79,68 +121,114 @@ public class MatchmakingHandler {
             if (!rateLimiter.allow("match:" + client.getSessionId(), 2, 3000L)) return;
 
             ActiveUser me = state.getUser(myUserId);
-            leaveExistingCrowdRoom(server, client, myUserId, me != null ? me.getName() : "Stranger");
+            if (me == null) return;
+
+            // Update matchmaking preferences if provided
+            if (data instanceof Map<?, ?> prefs) {
+                if (prefs.get("lang") != null) me.setLang(prefs.get("lang").toString());
+                if (prefs.get("matchWith") != null) me.setMatchWith(prefs.get("matchWith").toString());
+                if (prefs.get("country") != null) me.setCountry(prefs.get("country").toString());
+                if (prefs.get("vibes") instanceof List<?> vList) {
+                    List<String> cleanVibes = new ArrayList<>();
+                    for (Object v : vList) {
+                        if (v != null && cleanVibes.size() < 3) cleanVibes.add(v.toString());
+                    }
+                    me.setVibes(cleanVibes);
+                }
+            }
+            if (me.getQueueJoinedAt() == 0L) {
+                me.setQueueJoinedAt(System.currentTimeMillis());
+            }
+
+            leaveExistingCrowdRoom(server, client, myUserId, me.getName());
             leaveExistingDuoRoom(server, client, myUserId);
 
             try {
                 // Remove self from queue first (idempotent)
                 redis.opsForList().remove(WAITING_QUEUE, 0, myUserId);
 
-                String partnerUserId = redis.opsForList().rightPop(WAITING_QUEUE);
+                long now = System.currentTimeMillis();
+                long myWaitMs = now - me.getQueueJoinedAt();
+                List<String> skipped = new ArrayList<>();
+                String bestPartnerId = null;
+                SocketIOClient bestPartnerSocket = null;
+                int bestScore = -1;
+
+                String candidateId = redis.opsForList().rightPop(WAITING_QUEUE);
                 int attempts = 0;
 
-                while (partnerUserId != null) {
-                    if (partnerUserId.equals(myUserId)) {
-                        partnerUserId = redis.opsForList().rightPop(WAITING_QUEUE);
+                while (candidateId != null && attempts < 25) {
+                    if (candidateId.equals(myUserId)) {
+                        candidateId = redis.opsForList().rightPop(WAITING_QUEUE);
                         continue;
                     }
 
-                    ActiveUser partnerInfo = state.getUser(partnerUserId);
+                    ActiveUser partnerInfo = state.getUser(candidateId);
                     SocketIOClient partnerSocket = (partnerInfo != null)
                         ? server.getClient(UUID.fromString(partnerInfo.getSocketId()))
                         : null;
-                    boolean isPartnerBusy = state.isInRoom(partnerUserId);
+                    boolean isPartnerBusy = state.isInRoom(candidateId);
 
-                    if (partnerSocket != null && !isPartnerBusy
-                            && "active".equals(partnerInfo.getStatus())) {
-
-                        // Check blocks in both directions
-                        String iBlockedThem = redis.opsForValue().get("block:" + myUserId + ":" + partnerUserId);
-                        String theyBlockedMe = redis.opsForValue().get("block:" + partnerUserId + ":" + myUserId);
+                    if (partnerSocket != null && !isPartnerBusy && "active".equals(partnerInfo.getStatus())) {
+                        String iBlockedThem = redis.opsForValue().get("block:" + myUserId + ":" + candidateId);
+                        String theyBlockedMe = redis.opsForValue().get("block:" + candidateId + ":" + myUserId);
 
                         if (iBlockedThem == null && theyBlockedMe == null) {
-                            // ✅ Valid match found
-                            String roomId = partnerUserId + "-" + myUserId;
-                            log.info("✅ MATCH FOUND! Pairing {} with {}", myUserId, partnerUserId);
+                            long partnerWaitMs = partnerInfo.getQueueJoinedAt() > 0 ? (now - partnerInfo.getQueueJoinedAt()) : 0L;
+                            long effectiveWait = Math.max(myWaitMs, partnerWaitMs);
 
-                            // Join both clients to the room
-                            partnerSocket.joinRoom(roomId);
-                            client.joinRoom(roomId);
-
-                            state.setRoom(partnerUserId, roomId);
-                            state.setRoom(myUserId, roomId);
-
-                            // Emit match_found non-blocking after 100ms so clients finish room join cleanly
-                            Map<String, String> payload = Map.of("roomId", roomId, "partnerId", partnerUserId);
-                            matchScheduler.schedule(() ->
-                                server.getRoomOperations(roomId).sendEvent("match_found", payload),
-                                100, TimeUnit.MILLISECONDS
-                            );
-                            return;
+                            if (isCompatible(me, partnerInfo, effectiveWait)) {
+                                int score = sharedVibesScore(me, partnerInfo);
+                                if (score > bestScore) {
+                                    if (bestPartnerId != null) skipped.add(bestPartnerId);
+                                    bestScore = score;
+                                    bestPartnerId = candidateId;
+                                    bestPartnerSocket = partnerSocket;
+                                    // Instant match if they share at least 1 vibe
+                                    if (score > 0) break;
+                                } else {
+                                    skipped.add(candidateId);
+                                }
+                            } else {
+                                skipped.add(candidateId);
+                            }
+                        } else {
+                            skipped.add(candidateId);
                         }
                     }
 
-                    // Push valid-but-blocked partner back; skip invalid ones
-                    if (partnerSocket != null && partnerInfo != null && "active".equals(partnerInfo.getStatus())) {
-                        redis.opsForList().leftPush(WAITING_QUEUE, partnerUserId);
-                    }
-
                     attempts++;
-                    if (attempts >= MAX_ATTEMPTS) break;
-                    partnerUserId = redis.opsForList().rightPop(WAITING_QUEUE);
+                    candidateId = redis.opsForList().rightPop(WAITING_QUEUE);
                 }
 
-                // No partner found — push self to queue and wait
+                // Restore any valid skipped candidates back to the queue
+                for (String sId : skipped) {
+                    redis.opsForList().leftPush(WAITING_QUEUE, sId);
+                }
+
+                if (bestPartnerId != null && bestPartnerSocket != null) {
+                    me.setQueueJoinedAt(0L);
+                    ActiveUser partnerInfo = state.getUser(bestPartnerId);
+                    if (partnerInfo != null) partnerInfo.setQueueJoinedAt(0L);
+
+                    String roomId = bestPartnerId + "-" + myUserId;
+                    log.info("✅ MATCH FOUND (vibeScore={})! Pairing {} with {}", bestScore, myUserId, bestPartnerId);
+
+                    bestPartnerSocket.joinRoom(roomId);
+                    client.joinRoom(roomId);
+
+                    state.setRoom(bestPartnerId, roomId);
+                    state.setRoom(myUserId, roomId);
+
+                    Map<String, String> payload = Map.of("roomId", roomId, "partnerId", bestPartnerId);
+                    matchScheduler.schedule(() ->
+                        server.getRoomOperations(roomId).sendEvent("match_found", payload),
+                        100, TimeUnit.MILLISECONDS
+                    );
+                    return;
+                }
+
+                // No compatible partner yet — push self to queue and wait
                 redis.opsForList().leftPush(WAITING_QUEUE, myUserId);
 
             } catch (Exception e) {

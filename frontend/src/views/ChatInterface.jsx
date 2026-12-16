@@ -10,7 +10,6 @@ import { SwipeableMessage } from '../components/SwipeableMessage';
 import { GameBoard } from '../components/games/GameBoard';
 import { ChessBoardGame } from '../components/games/ChessBoardGame';
 import { ReactionBoard } from '../components/games/ReactionBoard';
-import { TYPING_PROMPTS } from '../components/games/TypingSpeed';
 
 // Win logic checks
 import { checkTicTacToeWinner, checkConnect4Winner, checkDotsBoxesWinner } from '../components/games/winLogic';
@@ -61,6 +60,66 @@ const ConnectionStatusBanner = ({ isConnected, isReconnecting, show }) => {
             }}
         >
             {isReconnecting ? 'reconnecting to server...' : 'connection lost — attempting to reconnect...'}
+        </div>
+    );
+};
+
+const ReportModal = ({ isOpen, onClose, reportData, setReportData, onSubmit, isSending }) => {
+    if (!isOpen) return null;
+    return (
+        <div
+            className="fixed inset-0 flex items-center justify-center z-[60] p-4"
+            style={{ backgroundColor: 'var(--scrim)' }}
+            onClick={onClose}
+        >
+            <div
+                className="w-full max-w-md p-6 rounded-[18px] anim-sheet"
+                style={{
+                    backgroundColor: 'var(--panel)',
+                    border: 'var(--b) solid var(--acc-line)',
+                    boxShadow: '0 6px 0 0 var(--sh)',
+                }}
+                onClick={(e) => e.stopPropagation()}
+            >
+                <div className="flex justify-between items-center mb-4">
+                    <span className="f-px" style={{ color: 'var(--acc)' }}>
+                        REPORT / FEEDBACK
+                    </span>
+                    <button type="button" onClick={onClose} className="arc-btn px-2 py-1 text-xs">
+                        ✕
+                    </button>
+                </div>
+                <form onSubmit={onSubmit} className="flex flex-col gap-3">
+                    <select
+                        className="arc-select"
+                        value={reportData.type}
+                        onChange={(e) => setReportData({ ...reportData, type: e.target.value })}
+                    >
+                        <option value="Bug Report">🐛 Bug Report</option>
+                        <option value="Harassment / Abuse">🚨 Harassment / Abuse</option>
+                        <option value="Spam">🚫 Spam / Bot</option>
+                        <option value="Feature Request">💡 Feature Request</option>
+                    </select>
+                    <input
+                        className="arc-input"
+                        placeholder="title..."
+                        value={reportData.title}
+                        onChange={(e) => setReportData({ ...reportData, title: e.target.value })}
+                        required
+                    />
+                    <textarea
+                        className="arc-input resize-none"
+                        placeholder="describe what happened..."
+                        rows={4}
+                        value={reportData.description}
+                        onChange={(e) => setReportData({ ...reportData, description: e.target.value })}
+                        required
+                    />
+                    <button type="submit" disabled={isSending} className="arc-btn lime w-full py-3 mt-1">
+                        {isSending ? 'sending...' : 'submit report →'}
+                    </button>
+                </form>
+            </div>
         </div>
     );
 };
@@ -117,7 +176,10 @@ export function ChatInterface({ theme, onToggleTheme }) {
   const [crowdKey, setCrowdKey] = useState(null);
   const [crowdMembers, setCrowdMembers] = useState([]);
   const [crowdMessages, setCrowdMessages] = useState([]);
-  const [myCountry, setMyCountry] = useState('IN');
+  const [myCountry, setMyCountry] = useState('GLOBAL');
+  const matchPrefsRef = useRef({ lang: 'any', matchWith: 'anywhere', vibes: ['gaming'], country: 'GLOBAL' });
+  const toonRef = useRef(toon);
+  useEffect(() => { toonRef.current = toon; }, [toon]);
 
   const [isReconnecting, setIsReconnecting] = useState(false);
 
@@ -128,6 +190,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
   const [roomId, setRoomId] = useState(null);
   const [partnerId, setPartnerId] = useState(null);
   const [partnerName, setPartnerName] = useState(null);
+  const [partnerToon, setPartnerToon] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [partnerStatus, setPartnerStatus] = useState('active');
   const [message, setMessage] = useState("");
@@ -229,7 +292,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
     socket.on('connect', () => {
       setIsConnected(true);
       if (statusRef.current === 'searching') {
-        socket.emit('find_match');
+        socket.emit('find_match', matchPrefsRef.current);
       }
     });
 
@@ -266,9 +329,10 @@ export function ChatInterface({ theme, onToggleTheme }) {
       setMessages([]);
       resetGame();
       setPartnerName(null);
+      setPartnerToon(null);
       playConnectSound();
       const activeName = localStorage.getItem("ajnabi_username") || displayName || "Stranger";
-      socket.emit('send_name', { roomId: newRoomId, name: activeName });
+      socket.emit('send_name', { roomId: newRoomId, name: activeName, toon: toonRef.current });
     });
 
     socket.on('rejoined_room', ({ roomId: rejoinedId, partnerId: pId, partnerName: pName }) => {
@@ -296,7 +360,14 @@ export function ChatInterface({ theme, onToggleTheme }) {
       }
     });
 
-    socket.on('receive_name', (name) => setPartnerName(name));
+    socket.on('receive_name', (payload) => {
+      if (payload && typeof payload === 'object') {
+        setPartnerName(payload.name || 'Stranger');
+        if (payload.toon && payload.toon.color) setPartnerToon(payload.toon);
+      } else {
+        setPartnerName(payload);
+      }
+    });
 
     socket.on('receive_message', (data) => {
       const text = typeof data === 'object' ? data.text : data;
@@ -331,7 +402,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
     socket.on('display_typing', (isTyping) => setIsPartnerTyping(isTyping));
     socket.on('game_requested', (gameType) => setIncomingRequest(gameType));
 
-    socket.on('game_start', ({ gameType, starterId }) => {
+    socket.on('game_start', ({ gameType, starterId, firstTurn, prompt }) => {
       setGameActive(true);
       setActiveGameType(gameType);
 
@@ -347,11 +418,11 @@ export function ChatInterface({ theme, onToggleTheme }) {
         setReactionState('waiting');
         setReactionResult(null);
       } else if (gameType === 'guessnumber') {
-        setBoard({ secret: null, guesses: [], firstTurn: null });
+        setBoard({ ready: true, guesses: [], firstTurn: firstTurn || 'X' });
       } else if (gameType === 'tugofwar') {
         setBoard({ position: 0, taps: { X: 0, O: 0 } });
       } else if (gameType === 'typing') {
-        setBoard({ prompt: '', startTime: Date.now(), progress: { X: { wpm: 0, pct: 0, done: false }, O: { wpm: 0, pct: 0, done: false } } });
+        setBoard({ prompt: prompt || '', startTime: Date.now(), progress: { X: { wpm: 0, pct: 0, done: false }, O: { wpm: 0, pct: 0, done: false } } });
       }
 
       setIncomingRequest(null);
@@ -366,41 +437,9 @@ export function ChatInterface({ theme, onToggleTheme }) {
       setMySymbol(assignedSymbol);
 
       if (gameType === 'guessnumber') {
-        if (!amIAccepter) {
-          const secret = Math.floor(Math.random() * 100) + 1;
-          const firstTurn = Math.random() < 0.5 ? 'X' : 'O';
-          setBoard({ secret, guesses: [], firstTurn });
-          setIsMyTurn(firstTurn === 'X');
-          socket.emit("make_move", {
-            roomId: roomIdRef.current,
-            index: 0,
-            symbol: 'X',
-            gameType: 'guessnumber',
-            extraData: { game: 'guessnumber', init: true, secret, firstTurn },
-          });
-        } else {
-          setIsMyTurn(false);
-        }
-      } else if (gameType === 'tugofwar') {
+        setIsMyTurn((firstTurn || 'X') === assignedSymbol);
+      } else if (gameType === 'tugofwar' || gameType === 'typing') {
         setIsMyTurn(true);
-      } else if (gameType === 'typing') {
-        setIsMyTurn(true);
-        if (!amIAccepter) {
-          const prompt = TYPING_PROMPTS[Math.floor(Math.random() * TYPING_PROMPTS.length)];
-          const startTime = Date.now();
-          setBoard({
-            prompt,
-            startTime,
-            progress: { X: { wpm: 0, pct: 0, done: false }, O: { wpm: 0, pct: 0, done: false } },
-          });
-          socket.emit("make_move", {
-            roomId: roomIdRef.current,
-            index: 0,
-            symbol: 'X',
-            gameType: 'typing',
-            extraData: { game: 'typing', init: true, prompt, startTime },
-          });
-        }
       } else {
         setIsMyTurn(!amIAccepter);
       }
@@ -417,15 +456,17 @@ export function ChatInterface({ theme, onToggleTheme }) {
         setBoard(extraData.gameState);
         setIsMyTurn(true);
       } else if (extraData && extraData.game === 'guessnumber') {
-        if (extraData.init) {
-          setBoard({ secret: extraData.secret, guesses: [], firstTurn: extraData.firstTurn });
-          setIsMyTurn(extraData.firstTurn === mySymbolRef.current);
-        } else if (typeof extraData.guess === 'number') {
+        if (typeof extraData.guess === 'number') {
           setBoard((prev) => {
-            const nextGuesses = [{ value: extraData.guess, symbol }, ...(prev?.guesses || [])];
+            const nextGuesses = [
+              { value: extraData.guess, symbol, hint: extraData.hint || 'freezing', won: Boolean(extraData.won) },
+              ...(prev?.guesses || []),
+            ];
             return { ...prev, guesses: nextGuesses };
           });
-          setIsMyTurn(true);
+          if (!extraData.won) {
+            setIsMyTurn(symbol !== mySymbolRef.current);
+          }
         }
       } else if (extraData && extraData.game === 'tugofwar') {
         setBoard((prev) => {
@@ -489,8 +530,8 @@ export function ChatInterface({ theme, onToggleTheme }) {
     });
 
     socket.on('reaction_green_light', () => setReactionState('ready'));
-    socket.on('reaction_result', ({ winnerId, time }) => {
-      setReactionResult({ winner: winnerId === socket.id ? 'me' : 'opponent', time });
+    socket.on('reaction_result', ({ winnerId, time, falseStart }) => {
+      setReactionResult({ winner: winnerId === socket.id ? 'me' : 'opponent', time, falseStart: Boolean(falseStart) });
     });
 
     // ── 5-Person Crowd Room Events ─────────────────────────────────────────
@@ -537,7 +578,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
     if (activeGameType === 'tictactoe') winner = checkTicTacToeWinner(board);
     else if (activeGameType === 'connect4') winner = checkConnect4Winner(board);
     else if (activeGameType === 'dotsboxes') winner = checkDotsBoxesWinner(board);
-    else if (activeGameType === 'guessnumber' && board?.secret !== null && board?.guesses?.[0]?.value === board?.secret) {
+    else if (activeGameType === 'guessnumber' && board?.guesses?.[0]?.won) {
       winner = board.guesses[0].symbol;
     } else if (activeGameType === 'tugofwar' && typeof board?.position === 'number' && Math.abs(board.position) >= 16) {
       winner = board.position <= -16 ? 'X' : 'O';
@@ -594,11 +635,18 @@ export function ChatInterface({ theme, onToggleTheme }) {
     setDrawStatusMessage("");
   };
 
-  const handleLobbyStart = ({ name, mode, toon: chosenToon, roomKey, country }) => {
+  const handleLobbyStart = ({ name, mode, toon: chosenToon, roomKey, country, lang, matchWith, vibes }) => {
     localStorage.setItem("ajnabi_username", name);
     setDisplayName(name);
     if (chosenToon) handleChangeToon(chosenToon);
-    if (country) setMyCountry(country);
+    const resolvedCountry = country || 'GLOBAL';
+    setMyCountry(resolvedCountry);
+    matchPrefsRef.current = {
+      lang: lang || 'any',
+      matchWith: matchWith || 'anywhere',
+      vibes: Array.isArray(vibes) ? vibes : ['gaming'],
+      country: resolvedCountry,
+    };
 
     if (socketRef.current && socketRef.current.auth) {
       socketRef.current.auth.name = name;
@@ -611,11 +659,11 @@ export function ChatInterface({ theme, onToggleTheme }) {
         roomKey,
         name,
         toon: chosenToon || toon,
-        country: country || myCountry,
+        country: resolvedCountry,
       });
     } else {
       setStatus("searching");
-      getSocket().emit("find_match");
+      getSocket().emit("find_match", matchPrefsRef.current);
     }
   };
 
@@ -697,7 +745,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
     setPartnerName(null);
     setRoomId(null);
     setStatus("searching");
-    getSocket().emit("find_match");
+    getSocket().emit("find_match", matchPrefsRef.current);
   };
 
   const handleBlock = () => {
@@ -717,10 +765,21 @@ export function ChatInterface({ theme, onToggleTheme }) {
     e.preventDefault();
     setIsSendingReport(true);
     try {
-      await axios.post(`${API_URL}/api/report`, reportData);
-      showToast("Report sent! Thank you.", "success");
+      await axios.post(`${API_URL}/api/report`, {
+        ...reportData,
+        roomId: roomId || undefined,
+        partnerId: partnerId || undefined,
+      });
+      const wasAbuseInDuo = reportData.type === 'Harassment / Abuse' && roomId && partnerId && status === 'chatting';
       setShowReportModal(false);
       setReportData({ title: "", description: "", type: "Bug Report" });
+      if (wasAbuseInDuo) {
+        getSocket().emit('block_user', { roomId, partnerId });
+        resetAll();
+        showToast("Report sent and stranger blocked.", "success");
+      } else {
+        showToast("Report sent! Thank you.", "success");
+      }
     } catch {
       showToast("Failed to send report. Please try again later.", "error");
     }
@@ -728,6 +787,12 @@ export function ChatInterface({ theme, onToggleTheme }) {
   };
 
   const sendGameRequest = (gameType) => {
+    // Handle simultaneous rematch / invite cleanly
+    if (incomingRequest === gameType) {
+      acceptGame();
+      setShowGameSelector(false);
+      return;
+    }
     isSenderRef.current = true;
     setWaitingForResponse(true);
     setShowGameSelector(false);
@@ -758,14 +823,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
     } else if (activeGameType === 'guessnumber') {
       const guess = indexOrData?.guess;
       if (typeof guess !== 'number') return;
-      const prev = boardRef.current;
-      const nextGuesses = [{ value: guess, symbol: mySymbol }, ...(prev?.guesses || [])];
-      const nextBoard = { ...prev, guesses: nextGuesses };
-      boardRef.current = nextBoard;
-      setBoard(nextBoard);
-      if (prev?.secret === null || guess !== prev.secret) {
-        setIsMyTurn(false);
-      }
+      setIsMyTurn(false);
       getSocket().emit("make_move", { roomId, index: 0, symbol: mySymbol, gameType: 'guessnumber', extraData: { game: 'guessnumber', guess } });
     } else if (activeGameType === 'tugofwar') {
       setBoard((prev) => {
@@ -1069,52 +1127,14 @@ export function ChatInterface({ theme, onToggleTheme }) {
           </form>
         </div>
 
-        {showReportModal && (
-          <div
-            className="fixed inset-0 flex items-center justify-center z-[60] p-4"
-            style={{ backgroundColor: 'var(--scrim)' }}
-            onClick={() => setShowReportModal(false)}
-          >
-            <div
-              className="w-full max-w-md p-6 rounded-[18px] anim-sheet"
-              style={{
-                backgroundColor: 'var(--panel)',
-                border: 'var(--b) solid var(--acc-line)',
-                boxShadow: '0 6px 0 0 var(--sh)',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex justify-between items-center mb-4">
-                <span className="f-px" style={{ color: 'var(--acc)' }}>
-                  REPORT / FEEDBACK
-                </span>
-                <button type="button" onClick={() => setShowReportModal(false)} className="arc-btn px-2 py-1 text-xs">
-                  ✕
-                </button>
-              </div>
-              <form onSubmit={submitReport} className="flex flex-col gap-3">
-                <input
-                  className="arc-input"
-                  placeholder="title..."
-                  value={reportData.title}
-                  onChange={(e) => setReportData({ ...reportData, title: e.target.value })}
-                  required
-                />
-                <textarea
-                  className="arc-input resize-none"
-                  placeholder="describe what happened..."
-                  rows={4}
-                  value={reportData.description}
-                  onChange={(e) => setReportData({ ...reportData, description: e.target.value })}
-                  required
-                />
-                <button type="submit" disabled={isSendingReport} className="arc-btn lime w-full py-3 mt-1">
-                  {isSendingReport ? 'sending...' : 'submit report →'}
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
+        <ReportModal
+          isOpen={showReportModal}
+          onClose={() => setShowReportModal(false)}
+          reportData={reportData}
+          setReportData={setReportData}
+          onSubmit={submitReport}
+          isSending={isSendingReport}
+        />
 
         <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
       </div>
@@ -1215,7 +1235,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
 
           {/* Stranger */}
           <div className="flex flex-col items-center anim-drop">
-            <PixelPal variant={partnerPal} size={38} flip interactive />
+            <PixelPal toon={partnerToon} variant={partnerPal} size={38} flip interactive />
             <div className="flex items-center gap-1.5 mt-1">
               <span
                 className="arc-ccb"
@@ -1291,7 +1311,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
             ) : activeGameType === 'reaction' ? (
               <ReactionBoard onClick={handleReactionClick} gameState={reactionState} result={reactionResult} />
             ) : (
-              <GameBoard gameType={activeGameType} board={board} onMove={handleGameMove} winner={gameWinner} mySymbol={mySymbol} isMyTurn={isMyTurn} statusMessage={statusMessage} />
+              <GameBoard key={board?.startTime || activeGameType} gameType={activeGameType} board={board} onMove={handleGameMove} winner={gameWinner} mySymbol={mySymbol} isMyTurn={isMyTurn} statusMessage={statusMessage} />
             )}
 
             {((gameWinner || chessGameOver) || (reactionResult && activeGameType !== 'reaction')) && (
@@ -1465,52 +1485,14 @@ export function ChatInterface({ theme, onToggleTheme }) {
       </div>
 
       {/* MODALS */}
-      {showReportModal && (
-        <div
-          className="fixed inset-0 flex items-center justify-center z-[60] p-4"
-          style={{ backgroundColor: 'var(--scrim)' }}
-          onClick={() => setShowReportModal(false)}
-        >
-          <div
-            className="w-full max-w-md p-6 rounded-[18px] anim-sheet"
-            style={{
-              backgroundColor: 'var(--panel)',
-              border: 'var(--b) solid var(--acc-line)',
-              boxShadow: '0 6px 0 0 var(--sh)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center mb-4">
-              <span className="f-px" style={{ color: 'var(--acc)' }}>
-                REPORT / FEEDBACK
-              </span>
-              <button type="button" onClick={() => setShowReportModal(false)} className="arc-btn px-2 py-1 text-xs">
-                ✕
-              </button>
-            </div>
-            <form onSubmit={submitReport} className="flex flex-col gap-3">
-              <input
-                className="arc-input"
-                placeholder="title..."
-                value={reportData.title}
-                onChange={(e) => setReportData({ ...reportData, title: e.target.value })}
-                required
-              />
-              <textarea
-                className="arc-input resize-none"
-                placeholder="describe what happened..."
-                rows={4}
-                value={reportData.description}
-                onChange={(e) => setReportData({ ...reportData, description: e.target.value })}
-                required
-              />
-              <button type="submit" disabled={isSendingReport} className="arc-btn lime w-full py-3 mt-1">
-                {isSendingReport ? 'sending...' : 'submit report →'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <ReportModal
+        isOpen={showReportModal}
+        onClose={() => setShowReportModal(false)}
+        reportData={reportData}
+        setReportData={setReportData}
+        onSubmit={submitReport}
+        isSending={isSendingReport}
+      />
 
       {incomingRequest && (
         <div className="fixed inset-0 flex items-center justify-center z-[60] p-4" style={{ backgroundColor: 'var(--scrim)' }}>

@@ -10,4 +10,6 @@ public class ReportRequest {
     private String title;
     private String description;
     private String type;
+    private String roomId;
+    private String partnerId;
 }

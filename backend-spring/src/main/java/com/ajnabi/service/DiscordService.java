@@ -32,21 +32,29 @@ public class DiscordService {
      * @param title       Short summary title
      * @param description Full description text
      */
-    public void sendReport(String type, String title, String description) {
+    public void sendReport(String type, String title, String description, String roomId, String partnerId) {
         if (webhookUrl == null || webhookUrl.isBlank()) {
             log.warn("Discord webhook URL not configured — report dropped: [{}] {}", type, title);
             return;
         }
 
-        int color = "Bug Report".equals(type) ? 15548997 : 5763719; // red vs green
+        int color = ("Bug Report".equals(type) || "Harassment / Abuse".equals(type)) ? 15548997 : 5763719;
+
+        List<Map<String, String>> fields = new java.util.ArrayList<>();
+        fields.add(Map.of("name", "Category", "value", type));
+        fields.add(Map.of("name", "Title", "value", title));
+        fields.add(Map.of("name", "Description", "value", description));
+        if (roomId != null && !roomId.isBlank()) {
+            fields.add(Map.of("name", "Room ID", "value", roomId));
+        }
+        if (partnerId != null && !partnerId.isBlank()) {
+            fields.add(Map.of("name", "Reported User ID", "value", partnerId));
+        }
 
         Map<String, Object> embed = Map.of(
             "title", "📢 New " + type,
             "color", color,
-            "fields", List.of(
-                Map.of("name", "Title", "value", title),
-                Map.of("name", "Description", "value", description)
-            ),
+            "fields", fields,
             "footer", Map.of("text", "Ajnabi Report System"),
             "timestamp", Instant.now().toString()
         );
