@@ -1,8 +1,8 @@
 # Multi-stage Docker build for Ajnabi Spring Boot + Netty-SocketIO + Redis + Caddy
-FROM eclipse-temurin:17-jdk-alpine AS builder
+FROM gradle:8.14-jdk17-alpine AS builder
 WORKDIR /app
 COPY . .
-RUN chmod +x gradlew && ./gradlew bootJar -x test --no-daemon
+RUN gradle bootJar -x test --no-daemon
 
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
