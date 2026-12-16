@@ -3,7 +3,9 @@ package com.ajnabi.socket.handler;
 import com.corundumstudio.socketio.SocketIOClient;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.ajnabi.model.ReactionState;
+import com.ajnabi.service.RateLimiterService;
 import com.ajnabi.service.SessionStateService;
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -27,13 +29,25 @@ import java.util.concurrent.TimeUnit;
 public class GameHandler {
 
     private final SessionStateService state;
+    private final RateLimiterService rateLimiter;
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+
+    private boolean isInRoom(SocketIOClient client, String roomId) {
+        return roomId != null && !roomId.isBlank() && client.getAllRooms().contains(roomId);
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        scheduler.shutdownNow();
+    }
 
     public void register(SocketIOServer server) {
 
         // ── request_game ────────────────────────────────────────────────────
         server.addEventListener("request_game", Map.class, (client, data, ack) -> {
+            if (!rateLimiter.allow("game_req:" + client.getSessionId(), 3, 5000L)) return;
             String roomId   = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             String gameType = (String) data.get("gameType");
             // Send to everyone in room EXCEPT sender
             client.getNamespace().getRoomOperations(roomId)
@@ -43,6 +57,7 @@ public class GameHandler {
         // ── accept_game ─────────────────────────────────────────────────────
         server.addEventListener("accept_game", Map.class, (client, data, ack) -> {
             String roomId   = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             String gameType = (String) data.get("gameType");
 
             Map<String, String> payload = Map.of(
@@ -69,6 +84,7 @@ public class GameHandler {
         // ── decline_game ─────────────────────────────────────────────────────
         server.addEventListener("decline_game", Map.class, (client, data, ack) -> {
             String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             client.getNamespace().getRoomOperations(roomId)
                 .sendEvent("game_declined", client);
         });
@@ -76,7 +92,13 @@ public class GameHandler {
         // ── make_move ────────────────────────────────────────────────────────
         server.addEventListener("make_move", Map.class, (client, data, ack) -> {
             String roomId   = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             String gameType = (String) data.get("gameType");
+
+            // Tug of War allows fast tapping (up to 20/sec); other games max 10 per 2s
+            int maxMoves = "tugofwar".equals(gameType) ? 20 : 10;
+            long windowMs = "tugofwar".equals(gameType) ? 1000L : 2000L;
+            if (!rateLimiter.allow("move:" + client.getSessionId(), maxMoves, windowMs)) return;
 
             if ("reaction".equals(gameType)) {
                 ReactionState rs = state.getReactionState(roomId);
@@ -114,6 +136,7 @@ public class GameHandler {
         // ── offer_draw ───────────────────────────────────────────────────────
         server.addEventListener("offer_draw", Map.class, (client, data, ack) -> {
             String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             client.getNamespace().getRoomOperations(roomId)
                 .sendEvent("draw_offered", client);
         });
@@ -121,6 +144,7 @@ public class GameHandler {
         // ── decline_draw ─────────────────────────────────────────────────────
         server.addEventListener("decline_draw", Map.class, (client, data, ack) -> {
             String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             client.getNamespace().getRoomOperations(roomId)
                 .sendEvent("draw_declined", client);
         });
@@ -128,6 +152,7 @@ public class GameHandler {
         // ── accept_draw ──────────────────────────────────────────────────────
         server.addEventListener("accept_draw", Map.class, (client, data, ack) -> {
             String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             server.getRoomOperations(roomId).sendEvent("draw_accepted");
         });
     }

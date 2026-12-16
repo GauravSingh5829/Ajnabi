@@ -65,6 +65,25 @@ const ConnectionStatusBanner = ({ isConnected, isReconnecting, show }) => {
     );
 };
 
+const ToastBanner = ({ toast, onDismiss }) => {
+    if (!toast) return null;
+    const bg = toast.type === 'error' ? 'var(--coral)' : toast.type === 'success' ? 'var(--lime)' : 'var(--sun)';
+    return (
+        <div
+            onClick={onDismiss}
+            className="fixed bottom-5 right-5 z-[70] px-4 py-2.5 rounded-[12px] f-mono text-xs font-bold cursor-pointer anim-sheet"
+            style={{
+                backgroundColor: bg,
+                color: 'var(--dark)',
+                border: 'var(--b) solid var(--dark)',
+                boxShadow: '0 4px 0 0 var(--sh)',
+            }}
+        >
+            {toast.text}
+        </div>
+    );
+};
+
 const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
 const PROD_BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.origin;
 const SERVER_URL = isLocal ? 'http://localhost:3001' : PROD_BACKEND_URL;
@@ -137,12 +156,26 @@ export function ChatInterface({ theme, onToggleTheme }) {
   const [incomingDrawOffer, setIncomingDrawOffer] = useState(false);
   const [drawStatusMessage, setDrawStatusMessage] = useState("");
 
-  // Modals
+  // Modals & Notifications
   const [showGameSelector, setShowGameSelector] = useState(false);
   const [chessSubmenu, setChessSubmenu] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
+  const [showBlockConfirm, setShowBlockConfirm] = useState(false);
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+  const boardRef = useRef([]);
   const [reportData, setReportData] = useState({ title: "", description: "", type: "Bug Report" });
   const [isSendingReport, setIsSendingReport] = useState(false);
+
+  const showToast = (text, type = 'info') => {
+    setToast({ text, type });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
+  };
+
+  useEffect(() => {
+    boardRef.current = board;
+  }, [board]);
 
   const getSocket = () => socketRef.current;
 
@@ -210,7 +243,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
     socket.on('reconnect_failed', () => {
       setIsConnected(false);
       if (statusRef.current === 'chatting') {
-        alert("Failed to reconnect. Please refresh the page.");
+        showToast("Failed to reconnect. Please refresh the page.", "error");
       }
     });
 
@@ -390,9 +423,6 @@ export function ChatInterface({ theme, onToggleTheme }) {
         } else if (typeof extraData.guess === 'number') {
           setBoard((prev) => {
             const nextGuesses = [{ value: extraData.guess, symbol }, ...(prev?.guesses || [])];
-            if (prev?.secret !== null && extraData.guess === prev.secret) {
-              setGameWinner(symbol);
-            }
             return { ...prev, guesses: nextGuesses };
           });
           setIsMyTurn(true);
@@ -404,9 +434,6 @@ export function ChatInterface({ theme, onToggleTheme }) {
           const nextPos = curPos + delta;
           const prevTaps = prev?.taps || { X: 0, O: 0 };
           const nextTaps = { ...prevTaps, [symbol]: (prevTaps[symbol] || 0) + 1 };
-          if (Math.abs(nextPos) >= 16) {
-            setGameWinner(nextPos <= -16 ? 'X' : 'O');
-          }
           return { position: nextPos, taps: nextTaps };
         });
       } else if (extraData && extraData.game === 'typing') {
@@ -428,29 +455,29 @@ export function ChatInterface({ theme, onToggleTheme }) {
         }
       } else if (extraData && extraData.game === 'dotsboxes') {
         const { type, index: i } = extraData;
-        setBoard((prev) => {
-          const next = { ...prev };
-          if (type === 'h') { next.hLines = [...prev.hLines]; next.hLines[i] = true; }
-          if (type === 'v') { next.vLines = [...prev.vLines]; next.vLines[i] = true; }
-          const newBoxes = [...prev.boxes];
-          let boxCompleted = false;
-          const isBoxFull = (row, col, h, v) => {
-            if (row < 0 || row >= 5 || col < 0 || col >= 5) return false;
-            return h[row * 5 + col] && h[(row + 1) * 5 + col] && v[row * 6 + col] && v[row * 6 + col + 1];
-          };
-          for (let r = 0; r < 5; r++) {
-            for (let c = 0; c < 5; c++) {
-              const bIdx = r * 5 + c;
-              if (!newBoxes[bIdx] && isBoxFull(r, c, next.hLines || prev.hLines, next.vLines || prev.vLines)) {
-                newBoxes[bIdx] = symbol;
-                boxCompleted = true;
-              }
+        const prev = boardRef.current;
+        const next = { ...prev };
+        if (type === 'h') { next.hLines = [...(prev.hLines || [])]; next.hLines[i] = true; }
+        if (type === 'v') { next.vLines = [...(prev.vLines || [])]; next.vLines[i] = true; }
+        const newBoxes = [...(prev.boxes || [])];
+        let boxCompleted = false;
+        const isBoxFull = (row, col, h, v) => {
+          if (row < 0 || row >= 5 || col < 0 || col >= 5) return false;
+          return h[row * 5 + col] && h[(row + 1) * 5 + col] && v[row * 6 + col] && v[row * 6 + col + 1];
+        };
+        for (let r = 0; r < 5; r++) {
+          for (let c = 0; c < 5; c++) {
+            const bIdx = r * 5 + c;
+            if (!newBoxes[bIdx] && isBoxFull(r, c, next.hLines || prev.hLines, next.vLines || prev.vLines)) {
+              newBoxes[bIdx] = symbol;
+              boxCompleted = true;
             }
           }
-          next.boxes = newBoxes;
-          setIsMyTurn(!boxCompleted);
-          return next;
-        });
+        }
+        next.boxes = newBoxes;
+        boardRef.current = next;
+        setBoard(next);
+        setIsMyTurn(!boxCompleted);
       } else {
         setBoard((prev) => {
           const newBoard = [...prev];
@@ -510,6 +537,11 @@ export function ChatInterface({ theme, onToggleTheme }) {
     if (activeGameType === 'tictactoe') winner = checkTicTacToeWinner(board);
     else if (activeGameType === 'connect4') winner = checkConnect4Winner(board);
     else if (activeGameType === 'dotsboxes') winner = checkDotsBoxesWinner(board);
+    else if (activeGameType === 'guessnumber' && board?.secret !== null && board?.guesses?.[0]?.value === board?.secret) {
+      winner = board.guesses[0].symbol;
+    } else if (activeGameType === 'tugofwar' && typeof board?.position === 'number' && Math.abs(board.position) >= 16) {
+      winner = board.position <= -16 ? 'X' : 'O';
+    }
 
     let isDraw = false;
     if (activeGameType !== 'dotsboxes' && Array.isArray(board) && !winner && board.length > 0 && !board.includes(null)) {
@@ -670,10 +702,15 @@ export function ChatInterface({ theme, onToggleTheme }) {
 
   const handleBlock = () => {
     if (!roomId || !partnerId) return;
-    if (window.confirm("Block this stranger for 10 minutes?")) {
-      getSocket().emit('block_user', { roomId, partnerId });
-      resetAll();
-    }
+    setShowBlockConfirm(true);
+  };
+
+  const confirmBlock = () => {
+    setShowBlockConfirm(false);
+    if (!roomId || !partnerId) return;
+    getSocket().emit('block_user', { roomId, partnerId });
+    resetAll();
+    showToast("Stranger blocked for 10 minutes.", "info");
   };
 
   const submitReport = async (e) => {
@@ -681,11 +718,11 @@ export function ChatInterface({ theme, onToggleTheme }) {
     setIsSendingReport(true);
     try {
       await axios.post(`${API_URL}/api/report`, reportData);
-      alert("Report sent!");
+      showToast("Report sent! Thank you.", "success");
       setShowReportModal(false);
       setReportData({ title: "", description: "", type: "Bug Report" });
     } catch {
-      alert("Failed to send report.");
+      showToast("Failed to send report. Please try again later.", "error");
     }
     setIsSendingReport(false);
   };
@@ -721,15 +758,14 @@ export function ChatInterface({ theme, onToggleTheme }) {
     } else if (activeGameType === 'guessnumber') {
       const guess = indexOrData?.guess;
       if (typeof guess !== 'number') return;
-      setBoard((prev) => {
-        const nextGuesses = [{ value: guess, symbol: mySymbol }, ...(prev?.guesses || [])];
-        if (prev?.secret !== null && guess === prev.secret) {
-          setGameWinner(mySymbol);
-        } else {
-          setIsMyTurn(false);
-        }
-        return { ...prev, guesses: nextGuesses };
-      });
+      const prev = boardRef.current;
+      const nextGuesses = [{ value: guess, symbol: mySymbol }, ...(prev?.guesses || [])];
+      const nextBoard = { ...prev, guesses: nextGuesses };
+      boardRef.current = nextBoard;
+      setBoard(nextBoard);
+      if (prev?.secret === null || guess !== prev.secret) {
+        setIsMyTurn(false);
+      }
       getSocket().emit("make_move", { roomId, index: 0, symbol: mySymbol, gameType: 'guessnumber', extraData: { game: 'guessnumber', guess } });
     } else if (activeGameType === 'tugofwar') {
       setBoard((prev) => {
@@ -738,9 +774,6 @@ export function ChatInterface({ theme, onToggleTheme }) {
         const nextPos = curPos + delta;
         const prevTaps = prev?.taps || { X: 0, O: 0 };
         const nextTaps = { ...prevTaps, [mySymbol]: (prevTaps[mySymbol] || 0) + 1 };
-        if (Math.abs(nextPos) >= 16) {
-          setGameWinner(mySymbol);
-        }
         return { position: nextPos, taps: nextTaps };
       });
       getSocket().emit("make_move", { roomId, index: 0, symbol: mySymbol, gameType: 'tugofwar', extraData: { game: 'tugofwar', pull: true } });
@@ -763,29 +796,29 @@ export function ChatInterface({ theme, onToggleTheme }) {
       });
     } else if (activeGameType === 'dotsboxes') {
       const { type, index } = indexOrData;
+      const prev = boardRef.current;
       let boxCompleted = false;
-      setBoard((prev) => {
-        const next = { ...prev };
-        if (type === 'h') { next.hLines = [...prev.hLines]; next.hLines[index] = true; }
-        if (type === 'v') { next.vLines = [...prev.vLines]; next.vLines[index] = true; }
-        const newBoxes = [...prev.boxes];
-        const isBoxFull = (row, col, h, v) => {
-          if (row < 0 || row >= 5 || col < 0 || col >= 5) return false;
-          return h[row * 5 + col] && h[(row + 1) * 5 + col] && v[row * 6 + col] && v[row * 6 + col + 1];
-        };
-        for (let r = 0; r < 5; r++) {
-          for (let c = 0; c < 5; c++) {
-            const bIdx = r * 5 + c;
-            if (!newBoxes[bIdx] && isBoxFull(r, c, next.hLines || prev.hLines, next.vLines || prev.vLines)) {
-              newBoxes[bIdx] = mySymbol;
-              boxCompleted = true;
-            }
+      const next = { ...prev };
+      if (type === 'h') { next.hLines = [...(prev.hLines || [])]; next.hLines[index] = true; }
+      if (type === 'v') { next.vLines = [...(prev.vLines || [])]; next.vLines[index] = true; }
+      const newBoxes = [...(prev.boxes || [])];
+      const isBoxFull = (row, col, h, v) => {
+        if (row < 0 || row >= 5 || col < 0 || col >= 5) return false;
+        return h[row * 5 + col] && h[(row + 1) * 5 + col] && v[row * 6 + col] && v[row * 6 + col + 1];
+      };
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 5; c++) {
+          const bIdx = r * 5 + c;
+          if (!newBoxes[bIdx] && isBoxFull(r, c, next.hLines || prev.hLines, next.vLines || prev.vLines)) {
+            newBoxes[bIdx] = mySymbol;
+            boxCompleted = true;
           }
         }
-        next.boxes = newBoxes;
-        setIsMyTurn(boxCompleted);
-        return next;
-      });
+      }
+      next.boxes = newBoxes;
+      boardRef.current = next;
+      setBoard(next);
+      setIsMyTurn(boxCompleted);
       getSocket().emit("make_move", { roomId, index: 0, symbol: mySymbol, gameType: 'dotsboxes', extraData: { game: 'dotsboxes', type, index } });
     } else {
       const newBoard = [...board];
@@ -1083,6 +1116,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
           </div>
         )}
 
+        <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
       </div>
     );
   }
@@ -1644,6 +1678,43 @@ export function ChatInterface({ theme, onToggleTheme }) {
         </div>
       )}
 
+      {showBlockConfirm && (
+        <div
+          className="fixed inset-0 flex items-center justify-center z-[60] p-4"
+          style={{ backgroundColor: 'var(--scrim)' }}
+          onClick={() => setShowBlockConfirm(false)}
+        >
+          <div
+            className="p-6 rounded-[18px] text-center max-w-sm w-full anim-sheet"
+            style={{
+              backgroundColor: 'var(--panel)',
+              border: 'var(--b) solid var(--acc-line)',
+              boxShadow: '0 6px 0 0 var(--sh)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="f-px mb-2" style={{ color: 'var(--hot)' }}>
+              BLOCK STRANGER
+            </div>
+            <h3 className="text-xl font-extrabold mb-2" style={{ color: 'var(--ink)' }}>
+              Block this stranger for 10 minutes?
+            </h3>
+            <p className="text-xs f-mono mb-6" style={{ color: 'var(--dim)' }}>
+              you will leave this room and won&apos;t be matched with them again for 10 minutes.
+            </p>
+            <div className="flex gap-3 justify-center">
+              <button type="button" onClick={confirmBlock} className="arc-btn coral px-5">
+                yes, block
+              </button>
+              <button type="button" onClick={() => setShowBlockConfirm(false)} className="arc-btn px-5">
+                cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 }

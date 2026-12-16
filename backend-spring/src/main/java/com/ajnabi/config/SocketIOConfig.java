@@ -33,8 +33,11 @@ public class SocketIOConfig {
         config.setHostname(host);
         config.setPort(port);
 
-        // Allow frontend origins (defaults to * so custom/Vercel preview domains connect cleanly)
-        config.setOrigin(allowedOrigins);
+        // Allow configured frontend origin (netty-socketio expects a single origin or *)
+        String socketOrigin = allowedOrigins != null && allowedOrigins.contains(",")
+            ? allowedOrigins.split(",")[0].trim()
+            : allowedOrigins;
+        config.setOrigin(socketOrigin);
 
         // Heartbeat tuning for 1,000+ concurrent sockets without excessive ping traffic
         config.setPingTimeout(pingTimeout);

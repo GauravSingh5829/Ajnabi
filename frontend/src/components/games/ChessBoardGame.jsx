@@ -50,6 +50,12 @@ export const ChessBoardGame = ({
     // Timer state
     const [whiteTime, setWhiteTime] = useState(null);
     const [blackTime, setBlackTime] = useState(null);
+    const onGameEndRef = useRef(onGameEnd);
+    const gameEndedRef = useRef(false);
+
+    useEffect(() => {
+        onGameEndRef.current = onGameEnd;
+    }, [onGameEnd]);
 
     // Sync board from incoming gameState
     useEffect(() => {
@@ -77,6 +83,7 @@ export const ChessBoardGame = ({
         if (gameState) {
             if (gameState.whiteTime !== undefined) setWhiteTime(gameState.whiteTime);
             if (gameState.blackTime !== undefined) setBlackTime(gameState.blackTime);
+            if (incomingFen === 'start') gameEndedRef.current = false;
         }
     }, [gameState, mySymbol]);
 
@@ -87,31 +94,40 @@ export const ChessBoardGame = ({
 
         const interval = setInterval(() => {
             if (game.turn() === 'w') {
-                setWhiteTime(prev => {
-                    if (prev <= 1) { onGameEnd && onGameEnd(mySymbol === 'X' ? 'my_timeout' : 'opponent_timeout'); return 0; }
-                    return prev - 1;
-                });
+                setWhiteTime(prev => (prev !== null && prev > 0 ? prev - 1 : 0));
             } else {
-                setBlackTime(prev => {
-                    if (prev <= 1) { onGameEnd && onGameEnd(mySymbol === 'O' ? 'my_timeout' : 'opponent_timeout'); return 0; }
-                    return prev - 1;
-                });
+                setBlackTime(prev => (prev !== null && prev > 0 ? prev - 1 : 0));
             }
         }, 1000);
 
         return () => clearInterval(interval);
-    }, [game.turn(), whiteTime, blackTime, mySymbol, onGameEnd, game]);
+    }, [game, whiteTime, blackTime]);
+
+    // Detect timeout without calling parent setState inside a state updater
+    useEffect(() => {
+        if (gameEndedRef.current || game.isGameOver()) return;
+        if (whiteTime === 0) {
+            gameEndedRef.current = true;
+            onGameEndRef.current?.(mySymbol === 'X' ? 'my_timeout' : 'opponent_timeout');
+        } else if (blackTime === 0) {
+            gameEndedRef.current = true;
+            onGameEndRef.current?.(mySymbol === 'O' ? 'my_timeout' : 'opponent_timeout');
+        }
+    }, [whiteTime, blackTime, mySymbol, game]);
 
     // Detect checkmate/draw
     useEffect(() => {
+        if (gameEndedRef.current) return;
         if (game.isCheckmate()) {
+            gameEndedRef.current = true;
             const winnerIsWhite = game.turn() === 'b';
             const amIWhite = mySymbol === 'X';
-            onGameEnd && onGameEnd(winnerIsWhite === amIWhite ? 'me' : 'opponent');
+            onGameEndRef.current?.(winnerIsWhite === amIWhite ? 'me' : 'opponent');
         } else if (game.isDraw()) {
-            onGameEnd && onGameEnd('draw');
+            gameEndedRef.current = true;
+            onGameEndRef.current?.('draw');
         }
-    }, [game, mySymbol, onGameEnd]);
+    }, [game, mySymbol]);
 
     const formatTime = (seconds) => {
         if (seconds === null) return null;

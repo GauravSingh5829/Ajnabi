@@ -1,5 +1,6 @@
 package com.ajnabi.socket.handler;
 
+import com.corundumstudio.socketio.SocketIOClient;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.ajnabi.model.ActiveUser;
 import com.ajnabi.service.RateLimiterService;
@@ -33,11 +34,18 @@ public class MessagingHandler {
         return cleaned;
     }
 
+    private boolean isInRoom(SocketIOClient client, String roomId) {
+        return roomId != null && !roomId.isBlank() && client.getAllRooms().contains(roomId);
+    }
+
     public void register(SocketIOServer server) {
 
         // ── send_name ────────────────────────────────────────────────────────
         server.addEventListener("send_name", Map.class, (client, data, ack) -> {
+            if (!rateLimiter.allow("name:" + client.getSessionId(), 3, 5000L)) return;
             String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
+
             String name   = (String) data.get("name");
             String finalName = state.sanitizeName(name);
             // Send to partner only (exclude sender)
@@ -51,7 +59,7 @@ public class MessagingHandler {
 
             String roomId = (String) data.get("roomId");
 
-            if (!client.getAllRooms().contains(roomId)) {
+            if (!isInRoom(client, roomId)) {
                 client.sendEvent("connection_dead");
                 return;
             }
@@ -60,10 +68,15 @@ public class MessagingHandler {
             if (message instanceof Map<?, ?> m && m.get("text") != null) {
                 String safeText = sanitizeText(m.get("text").toString(), 500);
                 if (safeText.isEmpty()) return;
-                Object replyTo = m.get("replyTo");
-                message = replyTo != null
-                        ? Map.of("text", safeText, "replyTo", replyTo)
-                        : Map.of("text", safeText);
+                Object replyObj = m.get("replyTo");
+                if (replyObj instanceof Map<?, ?> rm && rm.get("text") != null) {
+                    String safeReplyText = sanitizeText(rm.get("text").toString(), 200);
+                    String rawSender = rm.get("sender") != null ? rm.get("sender").toString() : "stranger";
+                    String safeSender = "me".equals(rawSender) ? "me" : "stranger";
+                    message = Map.of("text", safeText, "replyTo", Map.of("text", safeReplyText, "sender", safeSender));
+                } else {
+                    message = Map.of("text", safeText);
+                }
             }
             // Relay message to partner only
             client.getNamespace().getRoomOperations(roomId)
@@ -96,10 +109,12 @@ public class MessagingHandler {
 
         // ── typing ───────────────────────────────────────────────────────────
         server.addEventListener("typing", Map.class, (client, data, ack) -> {
+            if (!rateLimiter.allow("typing:" + client.getSessionId(), 10, 3000L)) return;
             String roomId    = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             Boolean isTyping = (Boolean) data.get("isTyping");
             client.getNamespace().getRoomOperations(roomId)
-                .sendEvent("display_typing", client, isTyping);
+                .sendEvent("display_typing", client, Boolean.TRUE.equals(isTyping));
         });
 
         // ── user_status_change ───────────────────────────────────────────────
@@ -122,6 +137,7 @@ public class MessagingHandler {
         // ── leave_room ───────────────────────────────────────────────────────
         server.addEventListener("leave_room", Map.class, (client, data, ack) -> {
             String roomId   = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
             String myUserId = state.getUserIdBySocket(client.getSessionId());
 
             // Tell partner the chat is permanently over

@@ -6,6 +6,7 @@ import com.ajnabi.service.RateLimiterService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,12 +18,14 @@ import java.util.Map;
  */
 @Slf4j
 @RestController
-@CrossOrigin(origins = "*")
 @RequiredArgsConstructor
 public class ReportController {
 
     private final DiscordService discordService;
     private final RateLimiterService rateLimiter;
+
+    @Value("${app.trust-proxy:false}")
+    private boolean trustProxy;
 
     @GetMapping("/")
     public String health() {
@@ -31,9 +34,13 @@ public class ReportController {
 
     @PostMapping("/api/report")
     public ResponseEntity<?> report(@RequestBody ReportRequest body, HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip == null || ip.isBlank()) ip = request.getRemoteAddr();
-        else ip = ip.split(",")[0].trim();
+        String ip = request.getRemoteAddr();
+        if (trustProxy) {
+            String forwarded = request.getHeader("X-Forwarded-For");
+            if (forwarded != null && !forwarded.isBlank()) {
+                ip = forwarded.split(",")[0].trim();
+            }
+        }
 
         // Max 3 reports per 10 minutes per IP to prevent Discord webhook spam
         if (!rateLimiter.allow("report:" + ip, 3, 600_000L)) {

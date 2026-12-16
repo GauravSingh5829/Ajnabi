@@ -96,7 +96,13 @@ public class SocketIOServerRunner implements CommandLineRunner {
             clientRoomId = null;
         }
 
-        String initialName = (name != null && !name.isBlank()) ? name : "Stranger";
+        // Validate userId format (no hyphens or control chars that could break roomId splitting)
+        if (userId != null && !userId.matches("^[a-zA-Z0-9_]{6,64}$")) {
+            log.warn("⚠️ Invalid userId format rejected from {}: {}", client.getSessionId(), userId);
+            userId = null;
+        }
+
+        String initialName = state.sanitizeName(name);
 
         if (userId != null && !userId.isBlank()) {
             log.info("👤 User session identified: {} ({})", userId, initialName);

@@ -5,6 +5,7 @@ import com.corundumstudio.socketio.SocketIOServer;
 import com.ajnabi.model.ActiveUser;
 import com.ajnabi.service.RateLimiterService;
 import com.ajnabi.service.SessionStateService;
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -12,6 +13,8 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -29,6 +32,43 @@ public class MatchmakingHandler {
     private final StringRedisTemplate redis;
     private final SessionStateService state;
     private final RateLimiterService rateLimiter;
+    private final ScheduledExecutorService matchScheduler = Executors.newScheduledThreadPool(2);
+
+    @PreDestroy
+    public void shutdown() {
+        matchScheduler.shutdownNow();
+    }
+
+    private void leaveExistingDuoRoom(SocketIOServer server, SocketIOClient client, String myUserId) {
+        String existingRoomId = state.getRoom(myUserId);
+        if (existingRoomId != null && !state.isCrowdRoom(existingRoomId)) {
+            client.getNamespace().getRoomOperations(existingRoomId).sendEvent("partner_disconnected", client);
+            client.leaveRoom(existingRoomId);
+            state.removeRoom(myUserId);
+            state.removeReactionState(existingRoomId);
+            String partnerUserId = state.getPartnerUserId(existingRoomId, myUserId);
+            if (partnerUserId != null) {
+                state.removeRoom(partnerUserId);
+                ActiveUser partner = state.getUser(partnerUserId);
+                if (partner != null && partner.getDisconnectTimer() != null) {
+                    partner.getDisconnectTimer().cancel(false);
+                    state.removeUser(partnerUserId);
+                }
+            }
+        }
+    }
+
+    private void leaveExistingCrowdRoom(SocketIOServer server, SocketIOClient client, String myUserId, String name) {
+        SessionStateService.CrowdRoom prev = state.leaveCrowdRoom(myUserId);
+        if (prev != null) {
+            client.leaveRoom(prev.roomId);
+            server.getRoomOperations(prev.roomId).sendEvent("crowd_members", Map.of(
+                "roomId", prev.roomId,
+                "members", prev.memberList()
+            ));
+            server.getRoomOperations(prev.roomId).sendEvent("crowd_system", name + " left the room");
+        }
+    }
 
     public void register(SocketIOServer server) {
 
@@ -37,6 +77,10 @@ public class MatchmakingHandler {
             String myUserId = state.getUserIdBySocket(client.getSessionId());
             if (myUserId == null) return;
             if (!rateLimiter.allow("match:" + client.getSessionId(), 2, 3000L)) return;
+
+            ActiveUser me = state.getUser(myUserId);
+            leaveExistingCrowdRoom(server, client, myUserId, me != null ? me.getName() : "Stranger");
+            leaveExistingDuoRoom(server, client, myUserId);
 
             try {
                 // Remove self from queue first (idempotent)
@@ -76,12 +120,12 @@ public class MatchmakingHandler {
                             state.setRoom(partnerUserId, roomId);
                             state.setRoom(myUserId, roomId);
 
-                            // 100ms delay (race condition fix, same as Node.js)
-                            Thread.sleep(100);
-
-                            // Emit match_found to both
+                            // Emit match_found non-blocking after 100ms so clients finish room join cleanly
                             Map<String, String> payload = Map.of("roomId", roomId, "partnerId", partnerUserId);
-                            server.getRoomOperations(roomId).sendEvent("match_found", payload);
+                            matchScheduler.schedule(() ->
+                                server.getRoomOperations(roomId).sendEvent("match_found", payload),
+                                100, TimeUnit.MILLISECONDS
+                            );
                             return;
                         }
                     }
@@ -111,6 +155,10 @@ public class MatchmakingHandler {
 
             String roomId = (String) data.get("roomId");
             String partnerId = (String) data.get("partnerId");
+            if (roomId == null || partnerId == null || !client.getAllRooms().contains(roomId)) return;
+
+            String actualPartner = state.getPartnerUserId(roomId, myUserId);
+            if (!partnerId.equals(actualPartner)) return;
 
             // Store block for 10 minutes (600 seconds)
             redis.opsForValue().set("block:" + myUserId + ":" + partnerId, "1", 600, TimeUnit.SECONDS);
@@ -147,16 +195,9 @@ public class MatchmakingHandler {
             String country = data.get("country") != null ? data.get("country").toString().trim() : "";
             String excludeRoomId = data.get("excludeRoomId") != null ? data.get("excludeRoomId").toString().trim() : null;
 
-            // Leave any previous crowd room cleanly
-            SessionStateService.CrowdRoom prev = state.leaveCrowdRoom(myUserId);
-            if (prev != null) {
-                client.leaveRoom(prev.roomId);
-                server.getRoomOperations(prev.roomId).sendEvent("crowd_members", Map.of(
-                    "roomId", prev.roomId,
-                    "members", prev.memberList()
-                ));
-                server.getRoomOperations(prev.roomId).sendEvent("crowd_system", name + " left the room");
-            }
+            // Leave any previous 1:1 or crowd room cleanly
+            leaveExistingDuoRoom(server, client, myUserId);
+            leaveExistingCrowdRoom(server, client, myUserId, name);
 
             SessionStateService.CrowdRoom room = state.joinOrCreateCrowdRoom(roomKey, myUserId, name, toon, country, excludeRoomId);
             client.joinRoom(room.roomId);
