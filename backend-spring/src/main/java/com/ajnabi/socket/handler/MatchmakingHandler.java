@@ -297,6 +297,9 @@ public class MatchmakingHandler {
                 "roomKey", room.roomKey,
                 "members", members
             ));
+            if (room.activePoll != null) {
+                client.sendEvent("crowd_poll", room.activePoll.toMap());
+            }
             client.getNamespace().getRoomOperations(room.roomId).sendEvent("crowd_members", client, Map.of(
                 "roomId", room.roomId,
                 "members", members

@@ -238,7 +238,11 @@ public class SocketIOServerRunner implements CommandLineRunner {
             int total = server.getAllClients().size();
             int busy  = state.busyUserCount();
             int idle  = Math.max(0, total - busy);
-            server.getBroadcastOperations().sendEvent("site_stats", Map.of("idle", idle, "total", total));
+            server.getBroadcastOperations().sendEvent("site_stats", Map.of(
+                "idle", idle,
+                "total", total,
+                "crowdCounts", state.getCrowdRoomCounts()
+            ));
         } catch (Exception e) {
             log.error("Stats broadcast error: {}", e.getMessage());
         }

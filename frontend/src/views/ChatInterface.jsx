@@ -16,8 +16,28 @@ import { checkTicTacToeWinner, checkConnect4Winner, checkDotsBoxesWinner } from 
 
 const CITIES = ['karachi', 'lagos', 'tokyo', 'mumbai', 'london', 'berlin', 'seoul', 'cairo', 'toronto', 'manila'];
 
+const ICEBREAKERS = [
+    "what's an unpopular food opinion you'll defend forever?",
+    "if you could teleport anywhere for 1 hour right now, where?",
+    "what song has been stuck in your head lately?",
+    "morning person or 3am overthinker?",
+    "what's the best movie or series you watched recently?",
+    "cats, dogs, or chaotic raccoons?",
+    "what's a tiny thing that instantly ruins your mood?",
+    "if you won $10M today, what's the very first dumb thing you'd buy?",
+    "tea, coffee, or iced water at 2am?",
+    "what's a skill you wish you could download into your brain?",
+];
+
+const POLL_PRESETS = [
+    { question: "Would you rather...", optionA: "Never use social media again", optionB: "Never watch movies/shows again" },
+    { question: "Which superpower?", optionA: "Read minds", optionB: "Turn invisible" },
+    { question: "Best late-night snack?", optionA: "Instant noodles", optionB: "Ice cream" },
+    { question: "Travel forever...", optionA: "Mountains & snow", optionB: "Beaches & sun" },
+];
+
 // --- SOUND UTILS ---
-const playConnectSound = () => {
+const playTone = (freqStart, freqEnd, vol = 0.22, dur = 0.14) => {
     try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
@@ -26,16 +46,19 @@ const playConnectSound = () => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(520, now);
-        osc.frequency.exponentialRampToValueAtTime(880, now + 0.08);
-        gain.gain.setValueAtTime(0.25, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.frequency.setValueAtTime(freqStart, now);
+        osc.frequency.exponentialRampToValueAtTime(freqEnd, now + dur * 0.6);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
         osc.connect(gain);
         gain.connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.15);
+        osc.stop(now + dur + 0.01);
     } catch {}
 };
+
+const playConnectSound = () => playTone(520, 880, 0.25, 0.15);
+const playMessageSound = () => playTone(660, 780, 0.14, 0.1);
 
 // --- USER ID SESSION GENERATOR ---
 const getOrCreateUserId = () => {
@@ -148,7 +171,9 @@ const PROD_BACKEND_URL = import.meta.env.VITE_BACKEND_URL || window.location.ori
 const SERVER_URL = isLocal ? 'http://localhost:3001' : PROD_BACKEND_URL;
 const API_URL = isLocal ? 'http://localhost:3002' : PROD_BACKEND_URL;
 
-export function ChatInterface({ theme, onToggleTheme }) {
+const DEFAULT_TITLE = 'ajnabi — meet a stranger. play a game. leave no trace 😉';
+
+export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onToggleSound }) {
   const socketRef = useRef();
   const messagesEndRef = useRef(null);
   const isSenderRef = useRef(false);
@@ -176,10 +201,21 @@ export function ChatInterface({ theme, onToggleTheme }) {
   const [crowdKey, setCrowdKey] = useState(null);
   const [crowdMembers, setCrowdMembers] = useState([]);
   const [crowdMessages, setCrowdMessages] = useState([]);
+  const [crowdCounts, setCrowdCounts] = useState({});
+  const [crowdPoll, setCrowdPoll] = useState(null);
+  const [myPollVote, setMyPollVote] = useState(null);
+  const [showPollModal, setShowPollModal] = useState(false);
+  const [pollForm, setPollForm] = useState(POLL_PRESETS[0]);
   const [myCountry, setMyCountry] = useState('GLOBAL');
   const matchPrefsRef = useRef({ lang: 'any', matchWith: 'anywhere', vibes: ['gaming'], country: 'GLOBAL' });
   const toonRef = useRef(toon);
+  const soundEnabledRef = useRef(soundEnabled);
   useEffect(() => { toonRef.current = toon; }, [toon]);
+  useEffect(() => { soundEnabledRef.current = soundEnabled; }, [soundEnabled]);
+
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [sessionScore, setSessionScore] = useState({ me: 0, opp: 0, draws: 0 });
+  const scoredGameRef = useRef(false);
 
   const [isReconnecting, setIsReconnecting] = useState(false);
 
@@ -328,9 +364,10 @@ export function ChatInterface({ theme, onToggleTheme }) {
       setPartnerStatus('active');
       setMessages([]);
       resetGame();
+      setSessionScore({ me: 0, opp: 0, draws: 0 });
       setPartnerName(null);
       setPartnerToon(null);
-      playConnectSound();
+      if (soundEnabledRef.current) playConnectSound();
       const activeName = localStorage.getItem("ajnabi_username") || displayName || "Stranger";
       socket.emit('send_name', { roomId: newRoomId, name: activeName, toon: toonRef.current });
     });
@@ -357,6 +394,9 @@ export function ChatInterface({ theme, onToggleTheme }) {
         if (typeof data.total === 'number' && typeof data.idle === 'number') {
           setBusyCount(Math.max(0, data.total - data.idle));
         }
+        if (data.crowdCounts && typeof data.crowdCounts === 'object') {
+          setCrowdCounts(data.crowdCounts);
+        }
       }
     });
 
@@ -371,9 +411,14 @@ export function ChatInterface({ theme, onToggleTheme }) {
 
     socket.on('receive_message', (data) => {
       const text = typeof data === 'object' ? data.text : data;
+      const id = typeof data === 'object' ? data.id : undefined;
       const replyTo = typeof data === 'object' ? data.replyTo : null;
-      setMessages((prev) => [...prev, { text, sender: "stranger", replyTo }]);
+      setMessages((prev) => [...prev, { id, text, sender: "stranger", replyTo, reactions: {} }]);
       setIsPartnerTyping(false);
+      if (document.visibilityState === 'hidden') {
+        setUnreadCount((c) => c + 1);
+        if (soundEnabledRef.current) playMessageSound();
+      }
     });
 
     socket.on('partner_disconnected', () => {
@@ -393,6 +438,9 @@ export function ChatInterface({ theme, onToggleTheme }) {
     });
 
     const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setUnreadCount(0);
+      }
       if (!socket.connected || !roomIdRef.current) return;
       const currentStatus = document.visibilityState === 'visible' ? 'active' : 'inactive';
       socket.emit('user_status_change', { status: currentStatus });
@@ -540,8 +588,10 @@ export function ChatInterface({ theme, onToggleTheme }) {
       setCrowdKey(cKey);
       setCrowdMembers(Array.isArray(members) ? members : []);
       setCrowdMessages([]);
+      setCrowdPoll(null);
+      setMyPollVote(null);
       setStatus("crowd");
-      playConnectSound();
+      if (soundEnabledRef.current) playConnectSound();
     });
 
     socket.on('crowd_members', ({ members }) => {
@@ -549,11 +599,34 @@ export function ChatInterface({ theme, onToggleTheme }) {
     });
 
     socket.on('crowd_message', (msg) => {
-      setCrowdMessages((prev) => [...prev, { ...msg, sender: 'other' }]);
+      setCrowdMessages((prev) => [...prev, { ...msg, sender: 'other', reactions: {} }]);
+      if (document.visibilityState === 'hidden') {
+        setUnreadCount((c) => c + 1);
+        if (soundEnabledRef.current) playMessageSound();
+      }
     });
 
     socket.on('crowd_system', (text) => {
       setCrowdMessages((prev) => [...prev, { system: true, text }]);
+    });
+
+    socket.on('crowd_poll', (poll) => {
+      setCrowdPoll(poll);
+    });
+
+    socket.on('message_reaction', ({ msgId, emoji, userId }) => {
+      if (!msgId || !emoji) return;
+      const toggleInList = (list) =>
+        list.map((m) => {
+          if (m.id !== msgId) return m;
+          const prevReacts = m.reactions || {};
+          const prevUsers = prevReacts[emoji] || [];
+          const exists = prevUsers.includes(userId);
+          const nextUsers = exists ? prevUsers.filter((u) => u !== userId) : [...prevUsers, userId];
+          return { ...m, reactions: { ...prevReacts, [emoji]: nextUsers } };
+        });
+      setMessages(toggleInList);
+      setCrowdMessages(toggleInList);
     });
 
     return () => {
@@ -592,6 +665,30 @@ export function ChatInterface({ theme, onToggleTheme }) {
   }, [board, activeGameType, gameActive]);
 
   useEffect(() => {
+    document.title = unreadCount > 0 ? `(${unreadCount}) ajnabi` : DEFAULT_TITLE;
+  }, [unreadCount]);
+
+  // Tally 1:1 session scoreboard once per completed game
+  useEffect(() => {
+    if (scoredGameRef.current) return;
+    if (gameWinner) {
+      scoredGameRef.current = true;
+      if (gameWinner === 'draw') setSessionScore((s) => ({ ...s, draws: s.draws + 1 }));
+      else if (gameWinner === mySymbol) setSessionScore((s) => ({ ...s, me: s.me + 1 }));
+      else setSessionScore((s) => ({ ...s, opp: s.opp + 1 }));
+    } else if (chessGameOver) {
+      scoredGameRef.current = true;
+      if (chessGameOver === 'draw') setSessionScore((s) => ({ ...s, draws: s.draws + 1 }));
+      else if (chessGameOver === 'me' || chessGameOver === 'opponent_timeout') setSessionScore((s) => ({ ...s, me: s.me + 1 }));
+      else setSessionScore((s) => ({ ...s, opp: s.opp + 1 }));
+    } else if (reactionResult) {
+      scoredGameRef.current = true;
+      if (reactionResult.winner === 'me') setSessionScore((s) => ({ ...s, me: s.me + 1 }));
+      else setSessionScore((s) => ({ ...s, opp: s.opp + 1 }));
+    }
+  }, [gameWinner, chessGameOver, reactionResult, mySymbol]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isPartnerTyping, replyingTo]);
 
@@ -612,6 +709,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
     setStatus("idle");
     setMessages([]);
     resetGame();
+    setSessionScore({ me: 0, opp: 0, draws: 0 });
     setPartnerId(null);
     setPartnerName(null);
     setRoomId(null);
@@ -619,6 +717,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
 
   const resetGame = () => {
     isSenderRef.current = false;
+    scoredGameRef.current = false;
     setGameActive(false);
     setIncomingRequest(null);
     setShowGameSelector(false);
@@ -671,19 +770,71 @@ export function ChatInterface({ theme, onToggleTheme }) {
     getSocket().emit("leave_crowd", {});
     setCrowdMembers([]);
     setCrowdMessages([]);
+    setCrowdPoll(null);
+    setMyPollVote(null);
     setCrowdKey(null);
     resetAll();
+  };
+
+  const handleReactMessage = (msgId, emoji) => {
+    if (!roomId || !msgId || !emoji) return;
+    getSocket().emit("react_message", { roomId, msgId, emoji });
+  };
+
+  const handleCreatePoll = (e) => {
+    e.preventDefault();
+    if (!roomId || !pollForm.question.trim() || !pollForm.optionA.trim() || !pollForm.optionB.trim()) return;
+    getSocket().emit("create_poll", {
+      roomId,
+      question: pollForm.question.trim(),
+      optionA: pollForm.optionA.trim(),
+      optionB: pollForm.optionB.trim(),
+    });
+    setMyPollVote(null);
+    setShowPollModal(false);
+  };
+
+  const handleVotePoll = (choice) => {
+    if (!roomId || !crowdPoll?.id) return;
+    setMyPollVote(choice);
+    getSocket().emit("vote_poll", { roomId, pollId: crowdPoll.id, choice });
+  };
+
+  const sendIcebreaker = () => {
+    const prompt = ICEBREAKERS[Math.floor(Math.random() * ICEBREAKERS.length)];
+    const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    if (status === 'crowd' && roomId) {
+      const text = `🎲 Icebreaker: ${prompt}`;
+      setCrowdMessages((prev) => [
+        ...prev,
+        { id: msgId, sender: 'me', name: displayName || 'You', toon, country: myCountry, text, reactions: {} },
+      ]);
+      getSocket().emit("crowd_message", {
+        id: msgId,
+        roomId,
+        text,
+        name: displayName || 'Stranger',
+        toon,
+        country: myCountry,
+      });
+    } else if (status === 'chatting' && roomId) {
+      const msgObject = { id: msgId, text: `🎲 Icebreaker: ${prompt}`, replyTo: null };
+      setMessages((prev) => [...prev, { ...msgObject, sender: "me", reactions: {} }]);
+      getSocket().emit("send_message", { roomId, message: msgObject });
+    }
   };
 
   const sendCrowdMessage = (e) => {
     e.preventDefault();
     if (!message.trim() || status !== 'crowd' || !roomId) return;
     const text = message.trim();
+    const id = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setCrowdMessages((prev) => [
       ...prev,
-      { sender: 'me', name: displayName || 'You', toon, country: myCountry, text },
+      { id, sender: 'me', name: displayName || 'You', toon, country: myCountry, text, reactions: {} },
     ]);
     getSocket().emit("crowd_message", {
+      id,
       roomId,
       text,
       name: displayName || 'Stranger',
@@ -715,8 +866,9 @@ export function ChatInterface({ theme, onToggleTheme }) {
   const sendMessage = (e) => {
     e.preventDefault();
     if (message.trim() && status === 'chatting' && roomId) {
-      const msgObject = { text: message, replyTo: replyingTo };
-      setMessages((prev) => [...prev, { ...msgObject, sender: "me" }]);
+      const id = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const msgObject = { id, text: message, replyTo: replyingTo };
+      setMessages((prev) => [...prev, { ...msgObject, sender: "me", reactions: {} }]);
       getSocket().emit("send_message", { roomId, message: msgObject });
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       isTypingRef.current = false;
@@ -906,10 +1058,13 @@ export function ChatInterface({ theme, onToggleTheme }) {
         <LobbyScreen
           initialName={displayName}
           onlineCount={totalOnline}
+          crowdCounts={crowdCounts}
           toon={toon}
           onChangeToon={handleChangeToon}
           theme={theme}
           onToggleTheme={onToggleTheme}
+          soundEnabled={soundEnabled}
+          onToggleSound={onToggleSound}
           onStart={handleLobbyStart}
         />
       </>
@@ -991,6 +1146,25 @@ export function ChatInterface({ theme, onToggleTheme }) {
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
+                onClick={() => setShowPollModal(true)}
+                className="arc-btn sun text-xs px-2.5 py-1.5"
+                title="Create a live poll"
+              >
+                <span>📊</span>
+                <span className="hidden sm:inline">poll</span>
+              </button>
+              {onToggleSound && (
+                <button
+                  type="button"
+                  onClick={onToggleSound}
+                  className="arc-btn px-2.5 py-1.5 text-xs"
+                  title={soundEnabled ? 'Mute sounds' : 'Unmute sounds'}
+                >
+                  {soundEnabled ? '🔊' : '🔇'}
+                </button>
+              )}
+              <button
+                type="button"
                 onClick={() => setShowReportModal(true)}
                 className="arc-btn px-2.5 py-1.5 text-xs"
                 title="Report issue"
@@ -1058,6 +1232,60 @@ export function ChatInterface({ theme, onToggleTheme }) {
 
         {/* Crowd Chat Log + Composer */}
         <div className="flex-1 w-[min(860px,100%)] mx-auto flex flex-col min-h-0 p-3 sm:p-4 overflow-hidden">
+          {crowdPoll && (
+            <div
+              className="shrink-0 mb-2.5 p-3 rounded-[14px] anim-rise"
+              style={{
+                backgroundColor: 'var(--panel)',
+                border: 'var(--b) solid var(--acc-line)',
+                boxShadow: '0 3px 0 0 var(--sh)',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="f-px text-[10px]" style={{ color: 'var(--acc)' }}>
+                  📊 LIVE POLL · BY {crowdPoll.createdBy}
+                </span>
+                <span className="f-mono text-[10px]" style={{ color: 'var(--dim)' }}>
+                  {crowdPoll.total || 0} {crowdPoll.total === 1 ? 'vote' : 'votes'}
+                </span>
+              </div>
+              <div className="text-xs sm:text-sm font-bold mb-2" style={{ color: 'var(--ink)' }}>
+                {crowdPoll.question}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  { key: 'A', label: crowdPoll.optionA, count: crowdPoll.counts?.A || 0 },
+                  { key: 'B', label: crowdPoll.optionB, count: crowdPoll.counts?.B || 0 },
+                ].map((opt) => {
+                  const pct = crowdPoll.total > 0 ? Math.round((opt.count / crowdPoll.total) * 100) : 0;
+                  const picked = myPollVote === opt.key;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => handleVotePoll(opt.key)}
+                      className="relative overflow-hidden text-left px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer transition-transform active:scale-[0.99]"
+                      style={{
+                        backgroundColor: 'var(--panel-2)',
+                        border: picked ? '2px solid var(--acc-line)' : '1.4px solid var(--line-2)',
+                        color: 'var(--ink)',
+                      }}
+                    >
+                      <div
+                        className="absolute inset-y-0 left-0 transition-all duration-200"
+                        style={{ width: `${pct}%`, backgroundColor: 'var(--bar-fill)' }}
+                      />
+                      <div className="relative flex items-center justify-between gap-2">
+                        <span className="truncate">{opt.label}</span>
+                        <span className="f-mono text-[11px] shrink-0">{pct}%</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto px-1 py-2 space-y-2.5">
             <div
               className="mx-auto max-w-md text-center rounded-[14px] px-4 py-3 text-[13px] font-semibold leading-snug mb-3"
@@ -1077,8 +1305,8 @@ export function ChatInterface({ theme, onToggleTheme }) {
                 </div>
               ) : (
                 <div
-                  key={idx}
-                  className={`flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'} anim-rise`}
+                  key={m.id || idx}
+                  className={`group flex flex-col ${m.sender === 'me' ? 'items-end' : 'items-start'} anim-rise`}
                 >
                   <span className="f-px text-[9px] mb-1 px-1" style={{ color: 'var(--dim)' }}>
                     {m.country ? `[${m.country}] ` : ''}
@@ -1106,6 +1334,38 @@ export function ChatInterface({ theme, onToggleTheme }) {
                   >
                     {m.text}
                   </div>
+                  {m.reactions && Object.keys(m.reactions).length > 0 && (
+                    <div className={`flex flex-wrap gap-1 mt-1 ${m.sender === 'me' ? 'justify-end' : 'justify-start'}`}>
+                      {Object.entries(m.reactions).map(([emoji, users]) => (
+                        users.length > 0 && (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => m.id && handleReactMessage(m.id, emoji)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer"
+                            style={{ backgroundColor: 'var(--panel)', border: '1.2px solid var(--line-2)', color: 'var(--ink)' }}
+                          >
+                            <span>{emoji}</span>
+                            {users.length > 1 && <span className="f-mono text-[10px]">{users.length}</span>}
+                          </button>
+                        )
+                      ))}
+                    </div>
+                  )}
+                  {m.id && (
+                    <div className="hidden group-hover:flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full" style={{ backgroundColor: 'var(--panel)', border: '1.2px solid var(--line-2)' }}>
+                      {['❤️', '😂', '🔥', '👍', '😮'].map((em) => (
+                        <button
+                          key={em}
+                          type="button"
+                          onClick={() => handleReactMessage(m.id, em)}
+                          className="bg-transparent border-0 p-0.5 text-xs cursor-pointer hover:scale-125 transition-transform"
+                        >
+                          {em}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )
             )}
@@ -1113,6 +1373,14 @@ export function ChatInterface({ theme, onToggleTheme }) {
           </div>
 
           <form onSubmit={sendCrowdMessage} className="shrink-0 pt-2 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={sendIcebreaker}
+              className="arc-btn sun px-3 py-3 text-sm shrink-0"
+              title="Drop a random icebreaker"
+            >
+              🎲
+            </button>
             <input
               type="text"
               value={message}
@@ -1135,6 +1403,71 @@ export function ChatInterface({ theme, onToggleTheme }) {
           onSubmit={submitReport}
           isSending={isSendingReport}
         />
+
+        {showPollModal && (
+          <div
+            className="fixed inset-0 flex items-center justify-center z-[60] p-4"
+            style={{ backgroundColor: 'var(--scrim)' }}
+            onClick={() => setShowPollModal(false)}
+          >
+            <div
+              className="w-full max-w-md p-6 rounded-[18px] anim-sheet"
+              style={{
+                backgroundColor: 'var(--panel)',
+                border: 'var(--b) solid var(--acc-line)',
+                boxShadow: '0 6px 0 0 var(--sh)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-center mb-4">
+                <span className="f-px" style={{ color: 'var(--acc)' }}>
+                  CREATE LIVE POLL
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPollForm(POLL_PRESETS[Math.floor(Math.random() * POLL_PRESETS.length)])}
+                    className="arc-btn sun px-2.5 py-1 text-xs"
+                  >
+                    🎲 random
+                  </button>
+                  <button type="button" onClick={() => setShowPollModal(false)} className="arc-btn px-2 py-1 text-xs">
+                    ✕
+                  </button>
+                </div>
+              </div>
+              <form onSubmit={handleCreatePoll} className="flex flex-col gap-3">
+                <input
+                  className="arc-input"
+                  maxLength={120}
+                  placeholder="question..."
+                  value={pollForm.question}
+                  onChange={(e) => setPollForm({ ...pollForm, question: e.target.value })}
+                  required
+                />
+                <input
+                  className="arc-input"
+                  maxLength={50}
+                  placeholder="option A..."
+                  value={pollForm.optionA}
+                  onChange={(e) => setPollForm({ ...pollForm, optionA: e.target.value })}
+                  required
+                />
+                <input
+                  className="arc-input"
+                  maxLength={50}
+                  placeholder="option B..."
+                  value={pollForm.optionB}
+                  onChange={(e) => setPollForm({ ...pollForm, optionB: e.target.value })}
+                  required
+                />
+                <button type="submit" className="arc-btn lime w-full py-3 mt-1">
+                  launch poll →
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
 
         <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
       </div>
@@ -1192,6 +1525,16 @@ export function ChatInterface({ theme, onToggleTheme }) {
                 <Shield size={14} />
               </button>
             )}
+            {onToggleSound && (
+              <button
+                type="button"
+                onClick={onToggleSound}
+                className="arc-btn px-2.5 py-1.5 text-xs"
+                title={soundEnabled ? 'Mute sounds' : 'Unmute sounds'}
+              >
+                {soundEnabled ? '🔊' : '🔇'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowReportModal(true)}
@@ -1229,9 +1572,24 @@ export function ChatInterface({ theme, onToggleTheme }) {
             </div>
           </div>
 
-          <span className="f-mono text-base font-bold" style={{ color: 'var(--dim)' }}>
-            &amp;
-          </span>
+          <div className="flex flex-col items-center gap-1">
+            <span className="f-mono text-base font-bold" style={{ color: 'var(--dim)' }}>
+              &amp;
+            </span>
+            {(sessionScore.me + sessionScore.opp + sessionScore.draws > 0) && (
+              <span
+                className="f-px text-[9px] px-2 py-0.5 rounded-full"
+                style={{
+                  backgroundColor: 'var(--panel-2)',
+                  border: '1.4px solid var(--acc-line)',
+                  color: 'var(--ink)',
+                }}
+                title="Session game score"
+              >
+                🏆 {sessionScore.me} - {sessionScore.opp}
+              </span>
+            )}
+          </div>
 
           {/* Stranger */}
           <div className="flex flex-col items-center anim-drop">
@@ -1383,7 +1741,7 @@ export function ChatInterface({ theme, onToggleTheme }) {
             </div>
 
             {messages.map((msg, index) => (
-              <SwipeableMessage key={index} msg={msg} onReply={setReplyingTo} />
+              <SwipeableMessage key={msg.id || index} msg={msg} onReply={setReplyingTo} onReact={handleReactMessage} />
             ))}
 
             {isPartnerTyping && (
@@ -1445,6 +1803,14 @@ export function ChatInterface({ theme, onToggleTheme }) {
               )}
 
               <form onSubmit={sendMessage} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={sendIcebreaker}
+                  className="arc-btn sun px-3 py-3 text-sm shrink-0"
+                  title="Send a random icebreaker"
+                >
+                  🎲
+                </button>
                 <input
                   type="text"
                   value={message}

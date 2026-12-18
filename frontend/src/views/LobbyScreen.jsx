@@ -58,10 +58,13 @@ const RANDOM_NAMES = ['Kaba', 'Momo', 'Zuzu', 'Nori', 'Piko', 'Tofay', 'Lumi', '
 export const LobbyScreen = ({
   initialName = '',
   onlineCount = 1,
+  crowdCounts = {},
   toon,
   onChangeToon,
   theme,
   onToggleTheme,
+  soundEnabled = true,
+  onToggleSound,
   onStart,
 }) => {
   const [name, setName] = useState(initialName);
@@ -162,6 +165,8 @@ export const LobbyScreen = ({
           onlineCount={onlineCount}
           theme={theme}
           onToggleTheme={onToggleTheme}
+          soundEnabled={soundEnabled}
+          onToggleSound={onToggleSound}
           onOpenSafety={() => setShowSafety(true)}
         />
 
@@ -299,15 +304,21 @@ export const LobbyScreen = ({
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {CROWD_COUNTRIES.map((c) => {
                       const active = selectedCountry === c.code;
+                      const count = crowdCounts[`country:${c.code}`] || 0;
                       return (
                         <button
                           key={c.code}
                           type="button"
                           onClick={() => setSelectedCountry(c.code)}
-                          className={`arc-chip justify-start text-xs py-2 px-3 ${active ? 'on' : ''}`}
+                          className={`arc-chip justify-between text-xs py-2 px-3 ${active ? 'on' : ''}`}
                         >
-                          <span>{c.flag}</span>
-                          <span className="truncate">{c.label}</span>
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <span>{c.flag}</span>
+                            <span className="truncate">{c.label}</span>
+                          </span>
+                          {count > 0 && (
+                            <span className="arc-ccb text-[9px] shrink-0">{count}</span>
+                          )}
                         </button>
                       );
                     })}
@@ -364,6 +375,7 @@ export const LobbyScreen = ({
                           mode === 'crowd_vibe'
                             ? selectedVibes[0] === vibe.id
                             : selectedVibes.includes(vibe.id);
+                        const count = mode === 'crowd_vibe' ? (crowdCounts[`vibe:${vibe.id}`] || 0) : 0;
                         return (
                           <button
                             key={vibe.id}
@@ -373,6 +385,9 @@ export const LobbyScreen = ({
                           >
                             <span>{vibe.emoji}</span>
                             <span>{vibe.label}</span>
+                            {count > 0 && (
+                              <span className="arc-ccb text-[9px] ml-0.5">{count}</span>
+                            )}
                           </button>
                         );
                       })}

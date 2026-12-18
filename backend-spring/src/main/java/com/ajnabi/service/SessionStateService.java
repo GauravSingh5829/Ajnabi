@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,10 +92,46 @@ public class SessionStateService {
         }
     }
 
+    public static class CrowdPoll {
+        public final String id;
+        public final String question;
+        public final String optionA;
+        public final String optionB;
+        public final String createdBy;
+        public final Map<String, String> votes = new ConcurrentHashMap<>();
+
+        public CrowdPoll(String id, String question, String optionA, String optionB, String createdBy) {
+            this.id = id;
+            this.question = question;
+            this.optionA = optionA;
+            this.optionB = optionB;
+            this.createdBy = createdBy;
+        }
+
+        public Map<String, Object> toMap() {
+            int countA = 0;
+            int countB = 0;
+            for (String v : votes.values()) {
+                if ("A".equals(v)) countA++;
+                else if ("B".equals(v)) countB++;
+            }
+            return Map.of(
+                "id", id,
+                "question", question,
+                "optionA", optionA,
+                "optionB", optionB,
+                "createdBy", createdBy,
+                "counts", Map.of("A", countA, "B", countB),
+                "total", countA + countB
+            );
+        }
+    }
+
     public static class CrowdRoom {
         public final String roomId;
         public final String roomKey;
         public final LinkedHashMap<String, CrowdMember> members = new LinkedHashMap<>();
+        public volatile CrowdPoll activePoll = null;
 
         public CrowdRoom(String roomId, String roomKey) {
             this.roomId = roomId;
@@ -116,6 +153,21 @@ public class SessionStateService {
 
     public CrowdRoom getCrowdRoom(String roomId) {
         return roomId != null ? crowdRooms.get(roomId) : null;
+    }
+
+    /** Returns live member counts per crowd roomKey (e.g., "vibe:gaming" -> 4). */
+    public Map<String, Integer> getCrowdRoomCounts() {
+        Map<String, Integer> counts = new HashMap<>();
+        for (CrowdRoom r : crowdRooms.values()) {
+            int size;
+            synchronized (r) {
+                size = r.members.size();
+            }
+            if (size > 0) {
+                counts.merge(r.roomKey, size, Integer::sum);
+            }
+        }
+        return counts;
     }
 
     public CrowdRoom joinOrCreateCrowdRoom(String roomKey, String userId, String name, Object toon, String country, String excludeRoomId) {

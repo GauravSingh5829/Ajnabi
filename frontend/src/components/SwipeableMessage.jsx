@@ -1,8 +1,11 @@
 import React, { useState, useRef } from 'react';
 import { Reply } from 'lucide-react';
 
-export const SwipeableMessage = ({ msg, onReply }) => {
+const REACTION_EMOJIS = ['❤️', '😂', '🔥', '👍', '😮'];
+
+export const SwipeableMessage = ({ msg, onReply, onReact }) => {
     const [translateX, setTranslateX] = useState(0);
+    const [showPicker, setShowPicker] = useState(false);
     const touchStartX = useRef(0);
     const touchCurrentX = useRef(0);
     const isSwiping = useRef(false);
@@ -82,11 +85,51 @@ export const SwipeableMessage = ({ msg, onReply }) => {
                                 {msg.replyTo.sender === "me" ? "you" : "stranger"}
                             </span>
                             <span className="truncate max-w-[200px] sm:max-w-[260px]">{msg.replyTo.text}</span>
+                            {/* Active Reactions */}
+                    {msg.reactions && Object.keys(msg.reactions).length > 0 && (
+                        <div className={`flex flex-wrap gap-1 mt-1 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                            {Object.entries(msg.reactions).map(([emoji, users]) => (
+                                users.length > 0 && (
+                                    <button
+                                        key={emoji}
+                                        type="button"
+                                        onClick={() => onReact && msg.id && onReact(msg.id, emoji)}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer"
+                                        style={{
+                                            backgroundColor: 'var(--panel)',
+                                            border: '1.2px solid var(--line-2)',
+                                            color: 'var(--ink)',
+                                        }}
+                                    >
+                                        <span>{emoji}</span>
+                                        {users.length > 1 && <span className="f-mono text-[10px]">{users.length}</span>}
+                                    </button>
+                                )
+                            ))}
                         </div>
+                    )}
+
+                    {/* Quick Reaction Picker (on hover or double-tap) */}
+                    {onReact && msg.id && (
+                        <div className={`${showPicker ? 'flex' : 'hidden group-hover:flex'} items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full`} style={{ backgroundColor: 'var(--panel)', border: '1.2px solid var(--line-2)' }}>
+                            {REACTION_EMOJIS.map((em) => (
+                                <button
+                                    key={em}
+                                    type="button"
+                                    onClick={() => { onReact(msg.id, em); setShowPicker(false); }}
+                                    className="bg-transparent border-0 p-0.5 text-xs cursor-pointer hover:scale-125 transition-transform"
+                                >
+                                    {em}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
                     )}
 
                     {/* Message Bubble */}
                     <div
+                        onDoubleClick={() => onReact && msg.id && setShowPicker((p) => !p)}
                         className="px-3.5 py-2.5 rounded-[14px] text-[14.5px] leading-snug break-words"
                         style={
                             isMe
@@ -107,7 +150,85 @@ export const SwipeableMessage = ({ msg, onReply }) => {
                         }
                     >
                         {msg.text}
-                    </div>
+                        {/* Active Reactions */}
+                    {msg.reactions && Object.keys(msg.reactions).length > 0 && (
+                        <div className={`flex flex-wrap gap-1 mt-1 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                            {Object.entries(msg.reactions).map(([emoji, users]) => (
+                                users.length > 0 && (
+                                    <button
+                                        key={emoji}
+                                        type="button"
+                                        onClick={() => onReact && msg.id && onReact(msg.id, emoji)}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer"
+                                        style={{
+                                            backgroundColor: 'var(--panel)',
+                                            border: '1.2px solid var(--line-2)',
+                                            color: 'var(--ink)',
+                                        }}
+                                    >
+                                        <span>{emoji}</span>
+                                        {users.length > 1 && <span className="f-mono text-[10px]">{users.length}</span>}
+                                    </button>
+                                )
+                            ))}
+                        </div>
+                    )}
+
+                    {/* Quick Reaction Picker (on hover or double-tap) */}
+                    {onReact && msg.id && (
+                        <div className={`${showPicker ? 'flex' : 'hidden group-hover:flex'} items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full`} style={{ backgroundColor: 'var(--panel)', border: '1.2px solid var(--line-2)' }}>
+                            {REACTION_EMOJIS.map((em) => (
+                                <button
+                                    key={em}
+                                    type="button"
+                                    onClick={() => { onReact(msg.id, em); setShowPicker(false); }}
+                                    className="bg-transparent border-0 p-0.5 text-xs cursor-pointer hover:scale-125 transition-transform"
+                                >
+                                    {em}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+                    {/* Active Reactions */}
+                    {msg.reactions && Object.keys(msg.reactions).length > 0 && (
+                        <div className={`flex flex-wrap gap-1 mt-1 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                            {Object.entries(msg.reactions).map(([emoji, users]) => (
+                                users.length > 0 && (
+                                    <button
+                                        key={emoji}
+                                        type="button"
+                                        onClick={() => onReact && msg.id && onReact(msg.id, emoji)}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer"
+                                        style={{
+                                            backgroundColor: 'var(--panel)',
+                                            border: '1.2px solid var(--line-2)',
+                                            color: 'var(--ink)',
+                                        }}
+                                    >
+                                        <span>{emoji}</span>
+                                        {users.length > 1 && <span className="f-mono text-[10px]">{users.length}</span>}
+                                    </button>
+                                )
+                            ))}
+                        </div>
+                    )}
+
+                    {/* Quick Reaction Picker (on hover or double-tap) */}
+                    {onReact && msg.id && (
+                        <div className={`${showPicker ? 'flex' : 'hidden group-hover:flex'} items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full`} style={{ backgroundColor: 'var(--panel)', border: '1.2px solid var(--line-2)' }}>
+                            {REACTION_EMOJIS.map((em) => (
+                                <button
+                                    key={em}
+                                    type="button"
+                                    onClick={() => { onReact(msg.id, em); setShowPicker(false); }}
+                                    className="bg-transparent border-0 p-0.5 text-xs cursor-pointer hover:scale-125 transition-transform"
+                                >
+                                    {em}
+                                </button>
+                            ))}
+                        </div>
+                    )}
                 </div>
 
                 {/* Hover Reply Button (for My messages) */}

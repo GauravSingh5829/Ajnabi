@@ -6,6 +6,8 @@ export const HeaderBar = ({
   onlineCount,
   theme = 'light',
   onToggleTheme,
+  soundEnabled = true,
+  onToggleSound,
   onOpenSafety,
   onLogoClick,
 }) => {
@@ -58,6 +60,18 @@ export const HeaderBar = ({
               <span className="arc-blink" />
               <span>{onlineCount} online</span>
             </div>
+          )}
+
+          {onToggleSound && (
+            <button
+              type="button"
+              onClick={onToggleSound}
+              className="arc-btn px-2.5 py-1.5 text-base leading-none"
+              aria-label={soundEnabled ? 'Mute sound effects' : 'Unmute sound effects'}
+              title={soundEnabled ? 'Mute sounds' : 'Unmute sounds'}
+            >
+              {soundEnabled ? '🔊' : '🔇'}
+            </button>
           )}
 
           <button

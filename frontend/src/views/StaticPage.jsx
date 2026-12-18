@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { HeaderBar } from '../components/HeaderBar';
 
-export const StaticPage = ({ title, content, theme, onToggleTheme }) => {
+export const StaticPage = ({ title, content, theme, onToggleTheme, soundEnabled, onToggleSound }) => {
     const renderContent = (text) => {
         return text.split('\n').map((line, index) => {
             const trimmed = line.trim();
@@ -63,7 +63,7 @@ export const StaticPage = ({ title, content, theme, onToggleTheme }) => {
 
     return (
         <div className="min-h-screen flex flex-col">
-            <HeaderBar theme={theme} onToggleTheme={onToggleTheme} />
+            <HeaderBar theme={theme} onToggleTheme={onToggleTheme} soundEnabled={soundEnabled} onToggleSound={onToggleSound} />
 
             <main className="w-[min(760px,100%-28px)] mx-auto py-8 flex-1">
                 <Link to="/" className="arc-btn mb-6 text-xs">
