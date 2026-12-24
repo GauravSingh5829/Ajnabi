@@ -29,6 +29,15 @@ const ICEBREAKERS = [
     "what's a skill you wish you could download into your brain?",
 ];
 
+const QUICK_EMOJIS = ['❤️', '😂', '🔥', '👍', '😮'];
+const MORE_EMOJIS = [
+    '😢', '👏', '🎉', '💯', '🙏',
+    '😍', '🤯', '😎', '🤣', '🥳',
+    '🤝', '💀', '👀', '🙌', '✨',
+    '🤡', '🥶', '😈', '🤔', '🫡',
+    '😭', '😡', '🤩', '🫶', '⚡',
+];
+
 const POLL_PRESETS = [
     { question: "Would you rather...", optionA: "Never use social media again", optionB: "Never watch movies/shows again" },
     { question: "Which superpower?", optionA: "Read minds", optionB: "Turn invisible" },
@@ -147,6 +156,107 @@ const ReportModal = ({ isOpen, onClose, reportData, setReportData, onSubmit, isS
     );
 };
 
+const RevealCardPanel = ({ card, myUserId, onSubmit, onNext, onForceReveal, onClose }) => {
+    const [answer, setAnswer] = useState('');
+    if (!card) return null;
+    const submittedIds = Array.isArray(card.submittedUserIds) ? card.submittedUserIds : [];
+    const hasSubmitted = submittedIds.includes(myUserId);
+
+    const handleSend = (e) => {
+        e.preventDefault();
+        if (!answer.trim()) return;
+        onSubmit(card.id, answer.trim());
+        setAnswer('');
+    };
+
+    return (
+        <div
+            className="shrink-0 mb-2.5 p-3.5 rounded-[14px] anim-rise"
+            style={{
+                backgroundColor: 'var(--panel)',
+                border: 'var(--b) solid var(--acc-line)',
+                boxShadow: '0 3px 0 0 var(--sh)',
+            }}
+        >
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="f-px text-[10px]" style={{ color: 'var(--acc)' }}>
+                    🃏 REVEAL TOGETHER · BY {card.createdBy}
+                </span>
+                <div className="flex items-center gap-1.5">
+                    <span className="f-mono text-[10px]" style={{ color: 'var(--dim)' }}>
+                        {card.submittedCount}/{card.totalMembers} locked
+                    </span>
+                    <button
+                        type="button"
+                        onClick={onNext}
+                        className="arc-btn sun px-2 py-0.5 text-[10px]"
+                        title="Draw a new card"
+                    >
+                        🎲 next
+                    </button>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="arc-btn px-2 py-0.5 text-[10px]"
+                        title="Close card"
+                    >
+                        ✕
+                    </button>
+                </div>
+            </div>
+
+            <div className="text-xs sm:text-sm font-bold mb-2.5" style={{ color: 'var(--ink)' }}>
+                {card.prompt}
+            </div>
+
+            {card.revealed ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(card.answers || []).map((a, idx) => (
+                        <div
+                            key={a.userId || idx}
+                            className="p-2.5 rounded-xl text-xs anim-rise"
+                            style={{
+                                backgroundColor: a.userId === myUserId ? 'var(--tint)' : 'var(--panel-2)',
+                                border: '1.4px solid var(--acc-line)',
+                                color: 'var(--ink)',
+                            }}
+                        >
+                            <div className="f-px text-[9px] mb-1" style={{ color: 'var(--acc)' }}>
+                                {a.userId === myUserId ? 'you' : a.name}
+                            </div>
+                            <div className="font-semibold break-words">{a.answer}</div>
+                        </div>
+                    ))}
+                </div>
+            ) : hasSubmitted ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs f-mono" style={{ backgroundColor: 'var(--panel-2)', border: '1.4px dashed var(--line-2)', color: 'var(--soft)' }}>
+                    <span>🔒 answer locked — waiting for everyone else...</span>
+                    {card.submittedCount > 0 && (
+                        <button type="button" onClick={() => onForceReveal(card.id)} className="arc-btn px-2.5 py-1 text-[10px] shrink-0">
+                            reveal now
+                        </button>
+                    )}
+                </div>
+            ) : (
+                <form onSubmit={handleSend} className="flex items-center gap-2">
+                    <input
+                        type="text"
+                        maxLength={240}
+                        value={answer}
+                        onChange={(e) => setAnswer(e.target.value)}
+                        placeholder="write your answer (hidden until all submit)..."
+                        className="arc-input flex-1 text-xs sm:text-sm py-2"
+                        required
+                    />
+                    <button type="submit" disabled={!answer.trim()} className="arc-btn lime px-4 py-2 text-xs shrink-0">
+                        lock 🔒
+                    </button>
+                </form>
+            )}
+        </div>
+    );
+};
+
 const ToastBanner = ({ toast, onDismiss }) => {
     if (!toast) return null;
     const bg = toast.type === 'error' ? 'var(--coral)' : toast.type === 'success' ? 'var(--lime)' : 'var(--sun)';
@@ -207,15 +317,17 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
   const [showPollModal, setShowPollModal] = useState(false);
   const [pollForm, setPollForm] = useState(POLL_PRESETS[0]);
   const [myCountry, setMyCountry] = useState('GLOBAL');
-  const matchPrefsRef = useRef({ lang: 'any', matchWith: 'anywhere', vibes: ['gaming'], country: 'GLOBAL' });
+  const matchPrefsRef = useRef({ lang: 'any', matchWith: 'anywhere', myGender: 'any', targetGender: 'any', vibes: ['gaming'], country: 'GLOBAL' });
   const toonRef = useRef(toon);
   const soundEnabledRef = useRef(soundEnabled);
   useEffect(() => { toonRef.current = toon; }, [toon]);
   useEffect(() => { soundEnabledRef.current = soundEnabled; }, [soundEnabled]);
 
   const [unreadCount, setUnreadCount] = useState(0);
+  const [revealCard, setRevealCard] = useState(null);
   const [sessionScore, setSessionScore] = useState({ me: 0, opp: 0, draws: 0 });
   const scoredGameRef = useRef(false);
+  const myUserIdRef = useRef(getOrCreateUserId());
 
   const [isReconnecting, setIsReconnecting] = useState(false);
 
@@ -364,6 +476,7 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
       setPartnerStatus('active');
       setMessages([]);
       resetGame();
+      setRevealCard(null);
       setSessionScore({ me: 0, opp: 0, draws: 0 });
       setPartnerName(null);
       setPartnerToon(null);
@@ -450,7 +563,7 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
     socket.on('display_typing', (isTyping) => setIsPartnerTyping(isTyping));
     socket.on('game_requested', (gameType) => setIncomingRequest(gameType));
 
-    socket.on('game_start', ({ gameType, starterId, firstTurn, prompt }) => {
+    socket.on('game_start', ({ gameType, starterId, firstTurn, prompt, authorSymbol }) => {
       setGameActive(true);
       setActiveGameType(gameType);
 
@@ -471,6 +584,8 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
         setBoard({ position: 0, taps: { X: 0, O: 0 } });
       } else if (gameType === 'typing') {
         setBoard({ prompt: prompt || '', startTime: Date.now(), progress: { X: { wpm: 0, pct: 0, done: false }, O: { wpm: 0, pct: 0, done: false } } });
+      } else if (gameType === 'twotruths') {
+        setBoard({ phase: 'writing', authorSymbol: authorSymbol || 'X', statements: [], guessIndex: null, lieIndex: null, guesserCorrect: null, winnerSymbol: null });
       }
 
       setIncomingRequest(null);
@@ -486,6 +601,8 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
 
       if (gameType === 'guessnumber') {
         setIsMyTurn((firstTurn || 'X') === assignedSymbol);
+      } else if (gameType === 'twotruths') {
+        setIsMyTurn((authorSymbol || 'X') === assignedSymbol);
       } else if (gameType === 'tugofwar' || gameType === 'typing') {
         setIsMyTurn(true);
       } else {
@@ -542,6 +659,25 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
           }));
           if (extraData.done) setGameWinner(symbol);
         }
+      } else if (extraData && extraData.game === 'twotruths') {
+        if (extraData.phase === 'submitted') {
+          setBoard((prev) => ({
+            ...prev,
+            phase: 'guessing',
+            authorSymbol: extraData.authorSymbol,
+            statements: Array.isArray(extraData.statements) ? extraData.statements : [],
+          }));
+          setIsMyTurn(extraData.authorSymbol !== mySymbolRef.current);
+        } else if (extraData.phase === 'result') {
+          setBoard((prev) => ({
+            ...prev,
+            phase: 'result',
+            guessIndex: extraData.guessIndex,
+            lieIndex: extraData.lieIndex,
+            guesserCorrect: Boolean(extraData.guesserCorrect),
+            winnerSymbol: extraData.winnerSymbol,
+          }));
+        }
       } else if (extraData && extraData.game === 'dotsboxes') {
         const { type, index: i } = extraData;
         const prev = boardRef.current;
@@ -589,6 +725,7 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
       setCrowdMembers(Array.isArray(members) ? members : []);
       setCrowdMessages([]);
       setCrowdPoll(null);
+      setRevealCard(null);
       setMyPollVote(null);
       setStatus("crowd");
       if (soundEnabledRef.current) playConnectSound();
@@ -612,6 +749,18 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
 
     socket.on('crowd_poll', (poll) => {
       setCrowdPoll(poll);
+    });
+
+    socket.on('reveal_card', (card) => {
+      setRevealCard(card);
+    });
+
+    socket.on('reveal_card_closed', () => {
+      setRevealCard(null);
+    });
+
+    socket.on('poll_error', (msg) => {
+      showToast(msg || "Could not launch poll.", "error");
     });
 
     socket.on('message_reaction', ({ msgId, emoji, userId }) => {
@@ -655,6 +804,8 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
       winner = board.guesses[0].symbol;
     } else if (activeGameType === 'tugofwar' && typeof board?.position === 'number' && Math.abs(board.position) >= 16) {
       winner = board.position <= -16 ? 'X' : 'O';
+    } else if (activeGameType === 'twotruths' && board?.phase === 'result' && board?.winnerSymbol) {
+      winner = board.winnerSymbol;
     }
 
     let isDraw = false;
@@ -709,6 +860,7 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
     setStatus("idle");
     setMessages([]);
     resetGame();
+    setRevealCard(null);
     setSessionScore({ me: 0, opp: 0, draws: 0 });
     setPartnerId(null);
     setPartnerName(null);
@@ -734,7 +886,7 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
     setDrawStatusMessage("");
   };
 
-  const handleLobbyStart = ({ name, mode, toon: chosenToon, roomKey, country, lang, matchWith, vibes }) => {
+  const handleLobbyStart = ({ name, mode, toon: chosenToon, roomKey, country, lang, matchWith, myGender, targetGender, vibes }) => {
     localStorage.setItem("ajnabi_username", name);
     setDisplayName(name);
     if (chosenToon) handleChangeToon(chosenToon);
@@ -743,6 +895,8 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
     matchPrefsRef.current = {
       lang: lang || 'any',
       matchWith: matchWith || 'anywhere',
+      myGender: myGender || 'any',
+      targetGender: targetGender || 'any',
       vibes: Array.isArray(vibes) ? vibes : ['gaming'],
       country: resolvedCountry,
     };
@@ -771,13 +925,35 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
     setCrowdMembers([]);
     setCrowdMessages([]);
     setCrowdPoll(null);
+    setRevealCard(null);
     setMyPollVote(null);
     setCrowdKey(null);
     resetAll();
   };
 
+  const [activePickerMsgId, setActivePickerMsgId] = useState(null);
+  const [expandedEmojiMsgId, setExpandedEmojiMsgId] = useState(null);
+
+  useEffect(() => {
+    if (!activePickerMsgId && !expandedEmojiMsgId) return;
+    const handleOutside = (e) => {
+      if (!e.target.closest?.('[data-emoji-zone]')) {
+        setActivePickerMsgId(null);
+        setExpandedEmojiMsgId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [activePickerMsgId, expandedEmojiMsgId]);
+
   const handleReactMessage = (msgId, emoji) => {
     if (!roomId || !msgId || !emoji) return;
+    setActivePickerMsgId(null);
+    setExpandedEmojiMsgId(null);
     getSocket().emit("react_message", { roomId, msgId, emoji });
   };
 
@@ -798,6 +974,26 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
     if (!roomId || !crowdPoll?.id) return;
     setMyPollVote(choice);
     getSocket().emit("vote_poll", { roomId, pollId: crowdPoll.id, choice });
+  };
+
+  const handleDrawCard = () => {
+    if (!roomId) return;
+    getSocket().emit("draw_card", { roomId });
+  };
+
+  const handleSubmitCard = (cardId, answer) => {
+    if (!roomId || !cardId || !answer) return;
+    getSocket().emit("submit_card", { roomId, cardId, answer });
+  };
+
+  const handleForceRevealCard = (cardId) => {
+    if (!roomId || !cardId) return;
+    getSocket().emit("force_reveal_card", { roomId, cardId });
+  };
+
+  const handleCloseCard = () => {
+    if (!roomId) return;
+    getSocket().emit("close_card", { roomId });
   };
 
   const sendIcebreaker = () => {
@@ -1004,6 +1200,24 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
         gameType: 'typing',
         extraData: { game: 'typing', wpm: wpm || 0, pct: pct || 0, done: Boolean(done) },
       });
+    } else if (activeGameType === 'twotruths') {
+      if (indexOrData?.phase === 'submit') {
+        getSocket().emit("make_move", {
+          roomId,
+          index: 0,
+          symbol: mySymbol,
+          gameType: 'twotruths',
+          extraData: { game: 'twotruths', phase: 'submit', statements: indexOrData.statements, lieIndex: indexOrData.lieIndex },
+        });
+      } else if (indexOrData?.phase === 'guess') {
+        getSocket().emit("make_move", {
+          roomId,
+          index: 0,
+          symbol: mySymbol,
+          gameType: 'twotruths',
+          extraData: { game: 'twotruths', phase: 'guess', guessIndex: indexOrData.guessIndex },
+        });
+      }
     } else if (activeGameType === 'dotsboxes') {
       const { type, index } = indexOrData;
       const prev = boardRef.current;
@@ -1232,6 +1446,14 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
 
         {/* Crowd Chat Log + Composer */}
         <div className="flex-1 w-[min(860px,100%)] mx-auto flex flex-col min-h-0 p-3 sm:p-4 overflow-hidden">
+          <RevealCardPanel
+            card={revealCard}
+            myUserId={myUserIdRef.current}
+            onSubmit={handleSubmitCard}
+            onNext={handleDrawCard}
+            onForceReveal={handleForceRevealCard}
+            onClose={handleCloseCard}
+          />
           {crowdPoll && (
             <div
               className="shrink-0 mb-2.5 p-3 rounded-[14px] anim-rise"
@@ -1313,7 +1535,9 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
                     {m.name}
                   </span>
                   <div
-                    className="px-3.5 py-2.5 rounded-[14px] text-[14.5px] leading-snug max-w-[82%] break-words"
+                    data-emoji-zone
+                    onDoubleClick={() => m.id && setActivePickerMsgId((prev) => (prev === m.id ? null : m.id))}
+                    className="px-3.5 py-2.5 rounded-[14px] text-[14.5px] leading-snug max-w-[82%] break-words cursor-pointer"
                     style={
                       m.sender === 'me'
                         ? {
@@ -1335,14 +1559,14 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
                     {m.text}
                   </div>
                   {m.reactions && Object.keys(m.reactions).length > 0 && (
-                    <div className={`flex flex-wrap gap-1 mt-1 ${m.sender === 'me' ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`flex flex-wrap gap-1 pt-1 ${m.sender === 'me' ? 'justify-end' : 'justify-start'}`}>
                       {Object.entries(m.reactions).map(([emoji, users]) => (
                         users.length > 0 && (
                           <button
                             key={emoji}
                             type="button"
                             onClick={() => m.id && handleReactMessage(m.id, emoji)}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-bold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold cursor-pointer transition-transform active:scale-95"
                             style={{ backgroundColor: 'var(--panel)', border: '1.2px solid var(--line-2)', color: 'var(--ink)' }}
                           >
                             <span>{emoji}</span>
@@ -1353,17 +1577,46 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
                     </div>
                   )}
                   {m.id && (
-                    <div className="hidden group-hover:flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded-full" style={{ backgroundColor: 'var(--panel)', border: '1.2px solid var(--line-2)' }}>
-                      {['❤️', '😂', '🔥', '👍', '😮'].map((em) => (
+                    <div data-emoji-zone className={`${activePickerMsgId === m.id || expandedEmojiMsgId === m.id ? 'flex flex-col' : 'hidden group-hover:flex flex-col'} ${m.sender === 'me' ? 'items-end' : 'items-start'} gap-1 pt-1`}>
+                      <div className="flex items-center gap-1 px-2 py-1 rounded-full anim-rise" style={{ backgroundColor: 'var(--panel)', border: '1.4px solid var(--acc-line)', boxShadow: '0 2px 0 0 var(--sh)' }}>
+                        {QUICK_EMOJIS.map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => handleReactMessage(m.id, em)}
+                            className="bg-transparent border-0 p-1 text-sm leading-none cursor-pointer hover:scale-125 transition-transform"
+                          >
+                            {em}
+                          </button>
+                        ))}
                         <button
-                          key={em}
                           type="button"
-                          onClick={() => handleReactMessage(m.id, em)}
-                          className="bg-transparent border-0 p-0.5 text-xs cursor-pointer hover:scale-125 transition-transform"
+                          onClick={() => setExpandedEmojiMsgId((prev) => (prev === m.id ? null : m.id))}
+                          className="w-6 h-6 rounded-full inline-flex items-center justify-center text-xs font-extrabold cursor-pointer transition-transform active:scale-90"
+                          style={{
+                            backgroundColor: expandedEmojiMsgId === m.id ? 'var(--lime)' : 'var(--panel-2)',
+                            color: expandedEmojiMsgId === m.id ? 'var(--dark)' : 'var(--ink)',
+                            border: '1.2px solid var(--line-2)',
+                          }}
+                          title="More emojis"
                         >
-                          {em}
+                          {expandedEmojiMsgId === m.id ? '−' : '+'}
                         </button>
-                      ))}
+                      </div>
+                      {expandedEmojiMsgId === m.id && (
+                        <div className="grid grid-cols-5 gap-1 p-2 rounded-[14px] anim-rise" style={{ backgroundColor: 'var(--panel)', border: '1.4px solid var(--acc-line)', boxShadow: '0 3px 0 0 var(--sh)' }}>
+                          {MORE_EMOJIS.map((em) => (
+                            <button
+                              key={em}
+                              type="button"
+                              onClick={() => handleReactMessage(m.id, em)}
+                              className="bg-transparent border-0 p-1 text-base leading-none cursor-pointer hover:scale-125 transition-transform"
+                            >
+                              {em}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1373,6 +1626,14 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
           </div>
 
           <form onSubmit={sendCrowdMessage} className="shrink-0 pt-2 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDrawCard}
+              className="arc-btn px-3 py-3 text-sm shrink-0"
+              title="Draw a Reveal Together question card"
+            >
+              🃏
+            </button>
             <button
               type="button"
               onClick={sendIcebreaker}
@@ -1726,6 +1987,14 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
 
         {/* Chat Log + Composer */}
         <div className={`${gameActive && mobilePane === 'game' ? 'hidden md:flex' : 'flex'} flex-1 flex-col min-h-0 overflow-hidden`}>
+          <RevealCardPanel
+            card={revealCard}
+            myUserId={myUserIdRef.current}
+            onSubmit={handleSubmitCard}
+            onNext={handleDrawCard}
+            onForceReveal={handleForceRevealCard}
+            onClose={handleCloseCard}
+          />
           <div className="flex-1 overflow-y-auto px-1 sm:px-2 py-2 space-y-2.5">
             {/* Dashed System Intro Card (.sys.big) */}
             <div
@@ -1803,6 +2072,14 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
               )}
 
               <form onSubmit={sendMessage} className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDrawCard}
+                  className="arc-btn px-3 py-3 text-sm shrink-0"
+                  title="Draw a Reveal Together question card"
+                >
+                  🃏
+                </button>
                 <button
                   type="button"
                   onClick={sendIcebreaker}
@@ -1893,6 +2170,8 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
                 ? 'Tug of War (Tap Battle)'
                 : incomingRequest === 'typing'
                 ? 'Typing Speed Race'
+                : incomingRequest === 'twotruths'
+                ? '2 Truths & a Lie'
                 : incomingRequest}
             </p>
             <div className="flex gap-3 justify-center">
@@ -1994,9 +2273,13 @@ export function ChatInterface({ theme, onToggleTheme, soundEnabled = true, onTog
                   <span className="text-2xl">⚡</span>
                   <span>reaction</span>
                 </button>
-                <button type="button" onClick={() => sendGameRequest('typing')} className="arc-btn col-span-2 flex-col py-3 text-xs sm:text-sm">
+                <button type="button" onClick={() => sendGameRequest('typing')} className="arc-btn flex-col py-3 text-xs sm:text-sm">
                   <span className="text-2xl">⌨️</span>
-                  <span>typing speed race</span>
+                  <span>typing speed</span>
+                </button>
+                <button type="button" onClick={() => sendGameRequest('twotruths')} className="arc-btn flex-col py-3 text-xs sm:text-sm">
+                  <span className="text-2xl">🕵️</span>
+                  <span>2 truths &amp; a lie</span>
                 </button>
                 <button type="button" onClick={() => setChessSubmenu(true)} className="arc-btn lime col-span-2 flex-col py-3.5 text-sm">
                   <span className="text-2xl">♟️</span>

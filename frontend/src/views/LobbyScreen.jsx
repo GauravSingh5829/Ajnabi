@@ -51,7 +51,7 @@ const VIBES = [
   { id: 'art', emoji: '🎨', label: 'art' },
 ];
 
-const GAME_PILLS = ['♟️ chess', '⌨️ typing', '🔢 guess #', '🪢 tug of war', '🔴 connect 4', '❌ ttt', '🟦 dots', '⚡ reaction'];
+const GAME_PILLS = ['♟️ chess', '🕵️ 2 truths', '⌨️ typing', '🔢 guess #', '🪢 tug of war', '🔴 connect 4', '❌ ttt', '🟦 dots', '⚡ reaction'];
 
 const RANDOM_NAMES = ['Kaba', 'Momo', 'Zuzu', 'Nori', 'Piko', 'Tofay', 'Lumi', 'Boba', 'Koko', 'Riku'];
 
@@ -71,6 +71,8 @@ export const LobbyScreen = ({
   const [mode, setMode] = useState('duo'); // 'duo' | 'crowd_vibe' | 'crowd_country'
   const [lang, setLang] = useState('any');
   const [matchWith, setMatchWith] = useState('anywhere');
+  const [myGender, setMyGender] = useState(() => localStorage.getItem('ajnabi_gender') || 'any');
+  const [targetGender, setTargetGender] = useState(() => localStorage.getItem('ajnabi_target_gender') || 'any');
   const [selectedVibes, setSelectedVibes] = useState(['gaming']);
   const [selectedCountry, setSelectedCountry] = useState('IN');
   const [showSafety, setShowSafety] = useState(false);
@@ -143,6 +145,9 @@ export const LobbyScreen = ({
         ? `country:${selectedCountry}`
         : null;
 
+    localStorage.setItem('ajnabi_gender', myGender);
+    localStorage.setItem('ajnabi_target_gender', targetGender);
+
     onStart({
       name: chosenName,
       mode,
@@ -151,6 +156,8 @@ export const LobbyScreen = ({
       country: mode === 'crowd_country' ? selectedCountry : detectedCode,
       lang,
       matchWith,
+      myGender,
+      targetGender,
       vibes: selectedVibes,
     });
   };
@@ -358,6 +365,38 @@ export const LobbyScreen = ({
                           <option value="anywhere">anyone, anywhere</option>
                           <option value="near">people near me</option>
                           <option value="far">far away only</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="ajnabi-my-gender" className="block f-px text-[10px] mb-1.5" style={{ color: 'var(--dim)' }}>
+                          I AM
+                        </label>
+                        <select
+                          id="ajnabi-my-gender"
+                          value={myGender}
+                          onChange={(e) => setMyGender(e.target.value)}
+                          className="arc-select"
+                        >
+                          <option value="any">prefer not to say</option>
+                          <option value="male">male</option>
+                          <option value="female">female</option>
+                          <option value="other">non-binary</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="ajnabi-target-gender" className="block f-px text-[10px] mb-1.5" style={{ color: 'var(--dim)' }}>
+                          LOOKING FOR
+                        </label>
+                        <select
+                          id="ajnabi-target-gender"
+                          value={targetGender}
+                          onChange={(e) => setTargetGender(e.target.value)}
+                          className="arc-select"
+                        >
+                          <option value="any">anyone</option>
+                          <option value="male">male</option>
+                          <option value="female">female</option>
+                          <option value="other">non-binary</option>
                         </select>
                       </div>
                     </div>

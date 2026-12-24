@@ -9,9 +9,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Handles all chat and presence events.
@@ -26,7 +28,27 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MessagingHandler {
 
-    private static final Set<String> ALLOWED_REACTIONS = Set.of("❤️", "😂", "🔥", "👍", "😮");
+    private static final Set<String> ALLOWED_REACTIONS = Set.of(
+        "❤️", "😂", "🔥", "👍", "😮",
+        "😢", "👏", "🎉", "💯", "🙏",
+        "😍", "🤯", "😎", "🤣", "🥳",
+        "🤝", "💀", "👀", "🙌", "✨",
+        "🤡", "🥶", "😈", "🤔", "🫡",
+        "😭", "😡", "🤩", "🫶", "⚡"
+    );
+
+    private static final List<String> REVEAL_PROMPTS = List.of(
+        "What's an unpopular opinion you genuinely believe?",
+        "What's the weirdest dream you still remember?",
+        "If you could relive one single day of your life, which one?",
+        "What's a secret talent or oddly specific skill you have?",
+        "What's the most chaotic impulsive thing you've ever done?",
+        "What's a movie, song, or game you wish you could experience for the first time again?",
+        "What's one rule you wish everyone in the world followed?",
+        "What's your biggest green flag and biggest red flag?",
+        "If you had to live inside one fictional universe, which one?",
+        "What's something small that instantly makes your whole day better?"
+    );
 
     private final SessionStateService state;
     private final RateLimiterService rateLimiter;
@@ -138,9 +160,16 @@ public class MessagingHandler {
 
         // ── create_poll (5-person Crowd Room live polls) ─────────────────────
         server.addEventListener("create_poll", Map.class, (client, data, ack) -> {
-            if (!rateLimiter.allow("poll:" + client.getSessionId(), 1, 10000L)) return;
+            if (!rateLimiter.allow("poll:" + client.getSessionId(), 2, 5000L)) {
+                client.sendEvent("poll_error", "Please wait a moment before creating another poll.");
+                return;
+            }
             String roomId = (String) data.get("roomId");
-            if (!isInRoom(client, roomId) || !state.isCrowdRoom(roomId)) return;
+            if (!isInRoom(client, roomId) || !state.isCrowdRoom(roomId)) {
+                log.warn("Rejected create_poll from {} for room {}", client.getSessionId(), roomId);
+                client.sendEvent("poll_error", "Polls are only available inside a 5-person room.");
+                return;
+            }
 
             SessionStateService.CrowdRoom room = state.getCrowdRoom(roomId);
             if (room == null) return;
@@ -158,6 +187,7 @@ public class MessagingHandler {
                 "poll_" + UUID.randomUUID().toString().substring(0, 8),
                 question, optionA, optionB, creator
             );
+            log.info("📊 Poll created in {} by {}: {}", roomId, creator, question);
             server.getRoomOperations(roomId).sendEvent("crowd_poll", room.activePoll.toMap());
         });
 
@@ -179,6 +209,75 @@ public class MessagingHandler {
 
             room.activePoll.votes.put(myUserId, choice);
             server.getRoomOperations(roomId).sendEvent("crowd_poll", room.activePoll.toMap());
+        });
+
+        // ── draw_card (Reveal Together Question Cards — 1:1 & Crowd Rooms) ──
+        server.addEventListener("draw_card", Map.class, (client, data, ack) -> {
+            if (!rateLimiter.allow("card:" + client.getSessionId(), 2, 5000L)) return;
+            String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
+
+            String myUserId = state.getUserIdBySocket(client.getSessionId());
+            ActiveUser u = myUserId != null ? state.getUser(myUserId) : null;
+            String creator = u != null ? u.getName() : "Stranger";
+
+            String prompt = REVEAL_PROMPTS.get(ThreadLocalRandom.current().nextInt(REVEAL_PROMPTS.size()));
+            SessionStateService.RevealCard card = new SessionStateService.RevealCard(
+                "card_" + UUID.randomUUID().toString().substring(0, 8), prompt, creator
+            );
+            state.setRevealCard(roomId, card);
+            int totalMembers = Math.max(1, server.getRoomOperations(roomId).getClients().size());
+            log.info("🃏 Reveal card drawn in {} by {}", roomId, creator);
+            server.getRoomOperations(roomId).sendEvent("reveal_card", card.toMap(totalMembers));
+        });
+
+        // ── submit_card (Hidden until all submit, then revealed together!) ───
+        server.addEventListener("submit_card", Map.class, (client, data, ack) -> {
+            if (!rateLimiter.allow("card_sub:" + client.getSessionId(), 4, 4000L)) return;
+            String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
+
+            SessionStateService.RevealCard card = state.getRevealCard(roomId);
+            if (card == null || card.revealed) return;
+
+            String cardId = data.get("cardId") != null ? data.get("cardId").toString() : "";
+            String answer = sanitizeText(data.get("answer") != null ? data.get("answer").toString() : "", 240);
+            if (!card.id.equals(cardId) || answer.isEmpty()) return;
+
+            String myUserId = state.getUserIdBySocket(client.getSessionId());
+            if (myUserId == null) return;
+            ActiveUser u = state.getUser(myUserId);
+            String name = u != null ? u.getName() : "Stranger";
+
+            card.answers.put(myUserId, answer);
+            card.names.put(myUserId, name);
+
+            int totalMembers = Math.max(1, server.getRoomOperations(roomId).getClients().size());
+            if (card.answers.size() >= totalMembers) {
+                card.revealed = true;
+            }
+            server.getRoomOperations(roomId).sendEvent("reveal_card", card.toMap(totalMembers));
+        });
+
+        // ── force_reveal_card (flip answers open early) ──────────────────────
+        server.addEventListener("force_reveal_card", Map.class, (client, data, ack) -> {
+            String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
+
+            SessionStateService.RevealCard card = state.getRevealCard(roomId);
+            if (card == null || card.revealed || card.answers.isEmpty()) return;
+
+            card.revealed = true;
+            int totalMembers = Math.max(1, server.getRoomOperations(roomId).getClients().size());
+            server.getRoomOperations(roomId).sendEvent("reveal_card", card.toMap(totalMembers));
+        });
+
+        // ── close_card ───────────────────────────────────────────────────────
+        server.addEventListener("close_card", Map.class, (client, data, ack) -> {
+            String roomId = (String) data.get("roomId");
+            if (!isInRoom(client, roomId)) return;
+            state.removeRevealCard(roomId);
+            server.getRoomOperations(roomId).sendEvent("reveal_card_closed");
         });
 
         // ── typing ───────────────────────────────────────────────────────────

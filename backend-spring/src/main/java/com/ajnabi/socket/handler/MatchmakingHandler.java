@@ -32,6 +32,13 @@ public class MatchmakingHandler {
 
     private static final String WAITING_QUEUE = "waiting_queue";
     private static final int MAX_ATTEMPTS = 10;
+    private static final Set<String> VALID_GENDERS = Set.of("any", "male", "female", "other");
+
+    private String sanitizeGender(Object raw) {
+        if (raw == null) return "any";
+        String g = raw.toString().trim().toLowerCase();
+        return VALID_GENDERS.contains(g) ? g : "any";
+    }
 
     private final StringRedisTemplate redis;
     private final SessionStateService state;
@@ -75,6 +82,18 @@ public class MatchmakingHandler {
     }
 
     private boolean isCompatible(ActiveUser me, ActiveUser partner, long waitMs) {
+        // Mutual gender filter check (strictly honored — never silently bypassed)
+        String myTarget = me.getTargetGender() != null ? me.getTargetGender() : "any";
+        String pGender = partner.getGender() != null ? partner.getGender() : "any";
+        if (!"any".equals(myTarget) && !myTarget.equals(pGender)) {
+            return false;
+        }
+        String pTarget = partner.getTargetGender() != null ? partner.getTargetGender() : "any";
+        String myGender = me.getGender() != null ? me.getGender() : "any";
+        if (!"any".equals(pTarget) && !pTarget.equals(myGender)) {
+            return false;
+        }
+
         String myLang = me.getLang() != null ? me.getLang() : "any";
         String pLang = partner.getLang() != null ? partner.getLang() : "any";
         boolean langMatch = "any".equals(myLang) || "any".equals(pLang) || myLang.equals(pLang);
@@ -128,6 +147,8 @@ public class MatchmakingHandler {
                 if (prefs.get("lang") != null) me.setLang(prefs.get("lang").toString());
                 if (prefs.get("matchWith") != null) me.setMatchWith(prefs.get("matchWith").toString());
                 if (prefs.get("country") != null) me.setCountry(prefs.get("country").toString());
+                if (prefs.get("myGender") != null) me.setGender(sanitizeGender(prefs.get("myGender")));
+                if (prefs.get("targetGender") != null) me.setTargetGender(sanitizeGender(prefs.get("targetGender")));
                 if (prefs.get("vibes") instanceof List<?> vList) {
                     List<String> cleanVibes = new ArrayList<>();
                     for (Object v : vList) {

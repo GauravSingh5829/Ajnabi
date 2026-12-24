@@ -36,6 +36,8 @@ public class ActiveUser {
     private String lang = "any";
     private String matchWith = "anywhere";
     private String country = "GLOBAL";
+    private String gender = "any";
+    private String targetGender = "any";
     private List<String> vibes = List.of();
     private long queueJoinedAt = 0L;
 

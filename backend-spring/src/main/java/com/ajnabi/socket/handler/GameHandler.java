@@ -100,6 +100,16 @@ public class GameHandler {
                 return;
             }
 
+            if ("twotruths".equals(gameType)) {
+                String authorSymbol = ThreadLocalRandom.current().nextBoolean() ? "X" : "O";
+                server.getRoomOperations(roomId).sendEvent("game_start", Map.of(
+                    "gameType", gameType,
+                    "starterId", client.getSessionId().toString(),
+                    "authorSymbol", authorSymbol
+                ));
+                return;
+            }
+
             Map<String, String> payload = Map.of(
                 "gameType", gameType,
                 "starterId", client.getSessionId().toString()
@@ -225,6 +235,64 @@ public class GameHandler {
                         "done", true
                     )
                 ));
+                return;
+            }
+
+            if ("twotruths".equals(gameType) && extraData instanceof Map<?, ?> ed) {
+                String phase = ed.get("phase") != null ? ed.get("phase").toString() : "";
+                if ("submit".equals(phase) && ed.get("statements") instanceof List<?> rawList && ed.get("lieIndex") instanceof Number lieNum) {
+                    if (rawList.size() != 3) return;
+                    List<String> clean = new java.util.ArrayList<>();
+                    for (Object o : rawList) {
+                        String s = o != null ? o.toString().replaceAll("[\\p{Cntrl}&&[^\n\t]]", "").trim() : "";
+                        if (s.isEmpty()) return;
+                        if (s.length() > 120) s = s.substring(0, 120);
+                        clean.add(s);
+                    }
+                    int lieIndex = lieNum.intValue();
+                    if (lieIndex < 0 || lieIndex > 2) return;
+                    String authorSym = symbol != null ? symbol.toString() : "X";
+                    state.setTwoTruthsState(roomId, new SessionStateService.TwoTruthsState(authorSym, clean, lieIndex));
+
+                    // Broadcast statements ONLY — lieIndex stays secret on the server!
+                    server.getRoomOperations(roomId).sendEvent("receive_move", Map.of(
+                        "index", 0,
+                        "symbol", authorSym,
+                        "extraData", Map.of(
+                            "game", "twotruths",
+                            "phase", "submitted",
+                            "authorSymbol", authorSym,
+                            "statements", clean
+                        )
+                    ));
+                    return;
+                }
+                if ("guess".equals(phase) && ed.get("guessIndex") instanceof Number gNum) {
+                    SessionStateService.TwoTruthsState tts = state.getTwoTruthsState(roomId);
+                    if (tts == null) return;
+                    int guessIndex = gNum.intValue();
+                    if (guessIndex < 0 || guessIndex > 2) return;
+                    String guesserSym = symbol != null ? symbol.toString() : "O";
+                    if (guesserSym.equals(tts.authorSymbol())) return; // Author can't guess own lie
+
+                    boolean correct = guessIndex == tts.lieIndex();
+                    String winnerSym = correct ? guesserSym : tts.authorSymbol();
+                    state.removeTwoTruthsState(roomId);
+
+                    server.getRoomOperations(roomId).sendEvent("receive_move", Map.of(
+                        "index", 0,
+                        "symbol", guesserSym,
+                        "extraData", Map.of(
+                            "game", "twotruths",
+                            "phase", "result",
+                            "guessIndex", guessIndex,
+                            "lieIndex", tts.lieIndex(),
+                            "guesserCorrect", correct,
+                            "winnerSymbol", winnerSym
+                        )
+                    ));
+                    return;
+                }
                 return;
             }
 

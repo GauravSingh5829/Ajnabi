@@ -5,6 +5,7 @@ import DotsBoxes from './DotsBoxes';
 import GuessNumber from './GuessNumber';
 import TugOfWar from './TugOfWar';
 import TypingSpeed from './TypingSpeed';
+import TwoTruths from './TwoTruths';
 
 export const GameBoard = ({ gameType, board, onMove, winner, mySymbol, isMyTurn, statusMessage }) => {
     if (gameType === 'dotsboxes') {
@@ -24,6 +25,9 @@ export const GameBoard = ({ gameType, board, onMove, winner, mySymbol, isMyTurn,
     }
     if (gameType === 'typing') {
         return <TypingSpeed board={board} onMove={onMove} winner={winner} mySymbol={mySymbol} statusMessage={statusMessage} />;
+    }
+    if (gameType === 'twotruths') {
+        return <TwoTruths board={board} onMove={onMove} winner={winner} mySymbol={mySymbol} statusMessage={statusMessage} />;
     }
     return null;
 };

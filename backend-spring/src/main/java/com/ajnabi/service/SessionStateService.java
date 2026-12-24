@@ -65,6 +65,50 @@ public class SessionStateService {
     public record TypingState(long startTime, int promptLength) {}
     private final ConcurrentHashMap<String, TypingState> typingStates = new ConcurrentHashMap<>();
 
+    // roomId → 2 Truths & a Lie server-authoritative state (lieIndex never leaves server before guess)
+    public record TwoTruthsState(String authorSymbol, List<String> statements, int lieIndex) {}
+    private final ConcurrentHashMap<String, TwoTruthsState> twoTruthsStates = new ConcurrentHashMap<>();
+
+    // roomId → Reveal Together question card state (answers hidden until all submit or force-reveal)
+    public static class RevealCard {
+        public final String id;
+        public final String prompt;
+        public final String createdBy;
+        public final Map<String, String> answers = new ConcurrentHashMap<>(); // userId -> answer
+        public final Map<String, String> names = new ConcurrentHashMap<>();   // userId -> displayName
+        public volatile boolean revealed = false;
+
+        public RevealCard(String id, String prompt, String createdBy) {
+            this.id = id;
+            this.prompt = prompt;
+            this.createdBy = createdBy;
+        }
+
+        public Map<String, Object> toMap(int totalMembers) {
+            List<Map<String, String>> revealedList = new ArrayList<>();
+            if (revealed) {
+                for (Map.Entry<String, String> e : answers.entrySet()) {
+                    revealedList.add(Map.of(
+                        "userId", e.getKey(),
+                        "name", names.getOrDefault(e.getKey(), "Stranger"),
+                        "answer", e.getValue()
+                    ));
+                }
+            }
+            return Map.of(
+                "id", id,
+                "prompt", prompt,
+                "createdBy", createdBy,
+                "submittedCount", answers.size(),
+                "submittedUserIds", new ArrayList<>(answers.keySet()),
+                "totalMembers", Math.max(1, totalMembers),
+                "revealed", revealed,
+                "answers", revealedList
+            );
+        }
+    }
+    private final ConcurrentHashMap<String, RevealCard> revealCards = new ConcurrentHashMap<>();
+
     // 5-person crowd rooms (assigned strictly by category/vibe or country)
     private final ConcurrentHashMap<String, CrowdRoom> crowdRooms = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, List<CrowdRoom>> crowdRoomsByKey = new ConcurrentHashMap<>();
@@ -293,6 +337,32 @@ public class SessionStateService {
         }
         guessSecrets.remove(roomId);
         typingStates.remove(roomId);
+        twoTruthsStates.remove(roomId);
+        revealCards.remove(roomId);
+    }
+
+    public void setTwoTruthsState(String roomId, TwoTruthsState tts) {
+        twoTruthsStates.put(roomId, tts);
+    }
+
+    public TwoTruthsState getTwoTruthsState(String roomId) {
+        return twoTruthsStates.get(roomId);
+    }
+
+    public void removeTwoTruthsState(String roomId) {
+        twoTruthsStates.remove(roomId);
+    }
+
+    public void setRevealCard(String roomId, RevealCard card) {
+        revealCards.put(roomId, card);
+    }
+
+    public RevealCard getRevealCard(String roomId) {
+        return revealCards.get(roomId);
+    }
+
+    public void removeRevealCard(String roomId) {
+        revealCards.remove(roomId);
     }
 
     public void setGuessSecret(String roomId, int secret) {
