@@ -32,19 +32,39 @@ const CITY_LIGHTS = [
 
 const PRELOAD_DONE = { current: false };
 
-function preloadSprites() {
+const PRIORITY_ASSETS = [
+  '/mumbai-banner.jpg',
+  '/mumbai-foreground.png',
+  '/ajnabi-logo.png',
+  '/mascots/mascot-07.png',
+];
+
+const EXTRA_ASSETS = [
+  ...ALL_SPRITE_URLS.filter((u) => u !== '/mascots/mascot-07.png'),
+  '/mascots/mascot-08-body.png',
+  '/mascots/mascot-08-hand.png',
+  '/mascots/mascot-08-arcs.png',
+];
+
+function loadLowPriority(urls) {
+  urls.forEach((src) => {
+    const img = new Image();
+    img.decoding = 'async';
+    try {
+      img.fetchPriority = 'low';
+    } catch {
+      // Ignore browsers that don't support fetchPriority on Image
+    }
+    img.src = src;
+  });
+}
+
+export function preloadDonationAssets() {
   if (PRELOAD_DONE.current || typeof window === 'undefined') return;
   PRELOAD_DONE.current = true;
-  ALL_SPRITE_URLS.forEach((src) => {
-    const img = new Image();
-    img.src = src;
-  });
-  const fg = new Image();
-  fg.src = '/mumbai-foreground.png';
-  ['/mascots/mascot-08-body.png', '/mascots/mascot-08-hand.png', '/mascots/mascot-08-arcs.png'].forEach((src) => {
-    const img = new Image();
-    img.src = src;
-  });
+  loadLowPriority(PRIORITY_ASSETS);
+  // Stagger secondary poses slightly so even background preload never spikes network
+  setTimeout(() => loadLowPriority(EXTRA_ASSETS), 250);
 }
 
 export const DonationMascotBanner = ({
@@ -75,7 +95,7 @@ export const DonationMascotBanner = ({
 
   // Preload all 9 mascot sprites & foreground occlusion once
   useEffect(() => {
-    preloadSprites();
+    preloadDonationAssets();
   }, []);
 
   // Coordinate mascot pose transition when sprite changes

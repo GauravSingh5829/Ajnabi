@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Copy, Check, ExternalLink } from 'lucide-react';
-import { DonationMascotBanner } from './DonationMascotBanner';
+import { DonationMascotBanner, preloadDonationAssets } from './DonationMascotBanner';
 
 const PRESET_AMOUNTS = [20, 50, 100, 200, 500];
 const UPI_ID = import.meta.env.VITE_UPI_ID || '';
@@ -15,6 +15,34 @@ export const SupportModal = ({ isOpen, onClose }) => {
   const [paymentClicked, setPaymentClicked] = useState(false);
   const [qrMascotHover, setQrMascotHover] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // Quietly preload modal banner & sprites only after initial page load goes idle
+  useEffect(() => {
+    let idleId = null;
+    let timerId = null;
+
+    const scheduleIdlePreload = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => preloadDonationAssets(), { timeout: 4000 });
+      } else {
+        timerId = window.setTimeout(() => preloadDonationAssets(), 2000);
+      }
+    };
+
+    if (document.readyState === 'complete') {
+      scheduleIdlePreload();
+    } else {
+      window.addEventListener('load', scheduleIdlePreload, { once: true });
+    }
+
+    return () => {
+      window.removeEventListener('load', scheduleIdlePreload);
+      if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, []);
 
   // Reset mascot to idle greeting ("Still awake. Somehow.") each time modal opens
   useEffect(() => {
