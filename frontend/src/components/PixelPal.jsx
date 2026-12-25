@@ -235,6 +235,13 @@ export const PixelPal = ({
           <rect x="10" y="8" width="2" height="1" fill={ink} />
         </>
       )}
+      {resolved.eyes === 'wink' && (
+        <>
+          <rect x="5" y="7" width="2" height="2" fill={ink} />
+          <rect x="5" y="7" width="1" height="1" fill="#ffffff" />
+          <rect x="10" y="8" width="2" height="1" fill={ink} />
+        </>
+      )}
 
       {/* CHEEKS */}
       {resolved.cheeks !== false && (

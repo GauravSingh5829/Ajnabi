@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PixelPal } from './PixelPal';
+import { SupportModal } from './SupportModal';
 
 export const HeaderBar = ({
   onlineCount,
@@ -11,7 +12,10 @@ export const HeaderBar = ({
   onOpenSafety,
   onLogoClick,
 }) => {
+  const [showSupport, setShowSupport] = useState(false);
+
   return (
+    <>
     <header className="arc-bar">
       <div className="arc-bar-inner">
         {/* Brand */}
@@ -31,17 +35,16 @@ export const HeaderBar = ({
 
         {/* Right Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2.5">
-          <a
-            href="https://buymeacoffee.com/witchyy"
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => setShowSupport(true)}
             className="arc-btn sun text-xs sm:text-sm px-2.5 sm:px-3.5 py-1.5"
-            title="Buy me a coffee"
+            title="Sponsor my sleep via UPI"
           >
-            <span>☕</span>
-            <span className="hidden md:inline">buy me a coffee</span>
-            <span className="hidden sm:inline md:hidden">coffee</span>
-          </a>
+            <span>😴</span>
+            <span className="hidden md:inline">sponsor my sleep!</span>
+            <span className="hidden sm:inline md:hidden">sleep!</span>
+          </button>
 
           {onOpenSafety && (
             <button
@@ -86,5 +89,7 @@ export const HeaderBar = ({
         </div>
       </div>
     </header>
+    <SupportModal isOpen={showSupport} onClose={() => setShowSupport(false)} />
+    </>
   );
 };
